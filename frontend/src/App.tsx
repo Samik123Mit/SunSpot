@@ -106,6 +106,12 @@ export default function App() {
   useEffect(() => { if (!awsArea) save('overrides.' + areaId, overrides) }, [overrides, areaId, awsArea])
 
   const IITG: [number, number] = [91.6928, 26.1944]
+  const iitgCache = useRef<Promise<{ city: City; spots: Spot[]; wx: Wx | null }> | null>(null)
+  const iitg = useCallback(() => {
+    if (!iitgCache.current) iitgCache.current = Promise.all([fetch('/data/buildings.geojson').then(r => r.json()), fetch('/data/spots.json').then(r => r.json()), fetch('/data/dem.json').then(r => r.json()), fetchWeather(26.1944, 91.6928)])
+      .then(([g, sp, d, w]) => ({ city: new City(g, AWS_MODE ? overrides : load('overrides.iitg', {}), d), spots: sp, wx: w }))
+    return iitgCache.current
+  }, [overrides])
   const onView = useCallback((v: ViewData) => {
     const near = distM(v.center[1], v.center[0], IITG[1], IITG[0]) < 2500
     if (near) {
@@ -248,7 +254,8 @@ export default function App() {
             onAsk={() => setTab('ask')} />}
           {tab === 'scan' && <ScanView state={state} notify={notify} scheduleAlert={scheduleAlert}
             onSave={s => { setMySpots(x => [...x.filter(y => y.id !== s.id), s]); if (AWS_MODE) api.saveSpot(s).catch(() => {}); notify(`Saved “${s.name}” with horizon scan`) }} />}
-          {tab === 'ask' && <AskView state={state} scheduleAlert={scheduleAlert} onPlaces={p => { setHighlights(p); if (window.innerWidth < 900) setTab('map') }} />}
+          {tab === 'ask' && <AskView state={state} scheduleAlert={scheduleAlert} iitg={iitg}
+            onSwitchIitg={() => { if (campus.id !== 'iitg') { switchArea('iitg'); setFlyTarget({ lat: 26.1922, lng: 91.6935, zoom: 16.2, n: Date.now() }) } }} onPlaces={p => { setHighlights(p); if (window.innerWidth < 900) setTab('map') }} />}
           {tab === 'field' && <FieldView state={state} obs={obs} setObs={setObs} alerts={alerts} report={report} overrides={overrides}
             resetHeights={async () => { if (AWS_MODE) await api.resetHeights().catch(() => {}); setOverrides({}); notify('Heights reset to OSM baseline') }}
             mySpots={mySpots} removeSpot={id => setMySpots(x => x.filter(s => s.id !== id))} />}
