@@ -1,0 +1,482 @@
+[
+ {
+  "id": "w121451145-S",
+  "name": "South lawn, Guest House",
+  "lat": 26.194824,
+  "lng": 91.695201,
+  "kind": "campus",
+  "near": "Guest House"
+ },
+ {
+  "id": "w121451145-N",
+  "name": "North side, Guest House",
+  "lat": 26.196237,
+  "lng": 91.695201,
+  "kind": "campus",
+  "near": "Guest House"
+ },
+ {
+  "id": "w121451168-S",
+  "name": "South lawn, Transit Complex",
+  "lat": 26.192013,
+  "lng": 91.702071,
+  "kind": "campus",
+  "near": "Transit Complex"
+ },
+ {
+  "id": "w121451168-N",
+  "name": "North side, Transit Complex",
+  "lat": 26.194057,
+  "lng": 91.702071,
+  "kind": "campus",
+  "near": "Transit Complex"
+ },
+ {
+  "id": "w121451174-S",
+  "name": "South lawn, Academic Complex",
+  "lat": 26.184245,
+  "lng": 91.691569,
+  "kind": "campus",
+  "near": "Academic Complex"
+ },
+ {
+  "id": "w121451174-N",
+  "name": "North side, Academic Complex",
+  "lat": 26.18818,
+  "lng": 91.691569,
+  "kind": "campus",
+  "near": "Academic Complex"
+ },
+ {
+  "id": "w121451183-S",
+  "name": "South lawn, Administrative Block",
+  "lat": 26.189497,
+  "lng": 91.692043,
+  "kind": "campus",
+  "near": "Administrative Block"
+ },
+ {
+  "id": "w121451183-N",
+  "name": "North side, Administrative Block",
+  "lat": 26.19084,
+  "lng": 91.692043,
+  "kind": "campus",
+  "near": "Administrative Block"
+ },
+ {
+  "id": "w121455426-S",
+  "name": "South lawn, Dihing Hostel",
+  "lat": 26.18745,
+  "lng": 91.69941,
+  "kind": "hostel",
+  "near": "Dihing Hostel"
+ },
+ {
+  "id": "w121455426-N",
+  "name": "North side, Dihing Hostel",
+  "lat": 26.188461,
+  "lng": 91.69941,
+  "kind": "hostel",
+  "near": "Dihing Hostel"
+ },
+ {
+  "id": "w121455427-S",
+  "name": "South lawn, Kameng Hostel",
+  "lat": 26.189677,
+  "lng": 91.701561,
+  "kind": "hostel",
+  "near": "Kameng Hostel"
+ },
+ {
+  "id": "w121455427-N",
+  "name": "North side, Kameng Hostel",
+  "lat": 26.191189,
+  "lng": 91.701561,
+  "kind": "hostel",
+  "near": "Kameng Hostel"
+ },
+ {
+  "id": "w121455432-S",
+  "name": "South lawn, Siang Hostel",
+  "lat": 26.188814,
+  "lng": 91.696633,
+  "kind": "hostel",
+  "near": "Siang Hostel"
+ },
+ {
+  "id": "w121455432-N",
+  "name": "North side, Siang Hostel",
+  "lat": 26.189794,
+  "lng": 91.696633,
+  "kind": "hostel",
+  "near": "Siang Hostel"
+ },
+ {
+  "id": "w121455433-S",
+  "name": "South lawn, Subansiri Hostel",
+  "lat": 26.192074,
+  "lng": 91.695061,
+  "kind": "hostel",
+  "near": "Subansiri Hostel"
+ },
+ {
+  "id": "w121455433-N",
+  "name": "North side, Subansiri Hostel",
+  "lat": 26.193608,
+  "lng": 91.695061,
+  "kind": "hostel",
+  "near": "Subansiri Hostel"
+ },
+ {
+  "id": "w121455436-S",
+  "name": "South lawn, Kapili Hostel",
+  "lat": 26.18798,
+  "lng": 91.696313,
+  "kind": "hostel",
+  "near": "Kapili Hostel"
+ },
+ {
+  "id": "w121455436-N",
+  "name": "North side, Kapili Hostel",
+  "lat": 26.188944,
+  "lng": 91.696313,
+  "kind": "hostel",
+  "near": "Kapili Hostel"
+ },
+ {
+  "id": "w121455439-S",
+  "name": "South lawn, Manas Hostel",
+  "lat": 26.188301,
+  "lng": 91.699706,
+  "kind": "hostel",
+  "near": "Manas Hostel"
+ },
+ {
+  "id": "w121455439-N",
+  "name": "North side, Manas Hostel",
+  "lat": 26.189277,
+  "lng": 91.699706,
+  "kind": "hostel",
+  "near": "Manas Hostel"
+ },
+ {
+  "id": "w121455441-S",
+  "name": "South lawn, Umiam Hostel",
+  "lat": 26.187884,
+  "lng": 91.702037,
+  "kind": "hostel",
+  "near": "Umiam Hostel"
+ },
+ {
+  "id": "w121455441-N",
+  "name": "North side, Umiam Hostel",
+  "lat": 26.189313,
+  "lng": 91.702037,
+  "kind": "hostel",
+  "near": "Umiam Hostel"
+ },
+ {
+  "id": "w121455959-S",
+  "name": "South lawn, Shopping Complex",
+  "lat": 26.194733,
+  "lng": 91.68792,
+  "kind": "campus",
+  "near": "Shopping Complex"
+ },
+ {
+  "id": "w121455959-N",
+  "name": "North side, Shopping Complex",
+  "lat": 26.195258,
+  "lng": 91.68792,
+  "kind": "campus",
+  "near": "Shopping Complex"
+ },
+ {
+  "id": "w144431212-S",
+  "name": "South lawn, Bhupen Hazarika Auditorium",
+  "lat": 26.190484,
+  "lng": 91.693055,
+  "kind": "campus",
+  "near": "Bhupen Hazarika Auditorium"
+ },
+ {
+  "id": "w144431212-N",
+  "name": "North side, Bhupen Hazarika Auditorium",
+  "lat": 26.191467,
+  "lng": 91.693055,
+  "kind": "campus",
+  "near": "Bhupen Hazarika Auditorium"
+ },
+ {
+  "id": "w158011014-S",
+  "name": "South lawn, Student Activity Center",
+  "lat": 26.192528,
+  "lng": 91.695866,
+  "kind": "campus",
+  "near": "Student Activity Center"
+ },
+ {
+  "id": "w158011014-N",
+  "name": "North side, Student Activity Center",
+  "lat": 26.193673,
+  "lng": 91.695866,
+  "kind": "campus",
+  "near": "Student Activity Center"
+ },
+ {
+  "id": "w267002635-S",
+  "name": "South lawn, New Student Activity Center",
+  "lat": 26.191985,
+  "lng": 91.699083,
+  "kind": "campus",
+  "near": "New Student Activity Center"
+ },
+ {
+  "id": "w267002635-N",
+  "name": "North side, New Student Activity Center",
+  "lat": 26.193138,
+  "lng": 91.699083,
+  "kind": "campus",
+  "near": "New Student Activity Center"
+ },
+ {
+  "id": "w363651727-S",
+  "name": "South lawn, Food Court",
+  "lat": 26.19203,
+  "lng": 91.699335,
+  "kind": "campus",
+  "near": "Food Court"
+ },
+ {
+  "id": "w363651727-N",
+  "name": "North side, Food Court",
+  "lat": 26.192987,
+  "lng": 91.699335,
+  "kind": "campus",
+  "near": "Food Court"
+ },
+ {
+  "id": "w368852086-S",
+  "name": "South lawn, Brahmaputra Hostel",
+  "lat": 26.18501,
+  "lng": 91.699278,
+  "kind": "hostel",
+  "near": "Brahmaputra Hostel"
+ },
+ {
+  "id": "w368852086-N",
+  "name": "North side, Brahmaputra Hostel",
+  "lat": 26.187567,
+  "lng": 91.699278,
+  "kind": "hostel",
+  "near": "Brahmaputra Hostel"
+ },
+ {
+  "id": "w405811283-S",
+  "name": "South lawn, Barak Hostel",
+  "lat": 26.188794,
+  "lng": 91.701805,
+  "kind": "hostel",
+  "near": "Barak Hostel"
+ },
+ {
+  "id": "w405811283-N",
+  "name": "North side, Barak Hostel",
+  "lat": 26.190305,
+  "lng": 91.701805,
+  "kind": "hostel",
+  "near": "Barak Hostel"
+ },
+ {
+  "id": "w455100471-S",
+  "name": "South lawn, Dibang Hostel",
+  "lat": 26.186831,
+  "lng": 91.696678,
+  "kind": "hostel",
+  "near": "Dibang Hostel"
+ },
+ {
+  "id": "w455100471-N",
+  "name": "North side, Dibang Hostel",
+  "lat": 26.188178,
+  "lng": 91.696678,
+  "kind": "hostel",
+  "near": "Dibang Hostel"
+ },
+ {
+  "id": "w517935377-S",
+  "name": "South lawn, Mechnical Workshop",
+  "lat": 26.186314,
+  "lng": 91.689572,
+  "kind": "campus",
+  "near": "Mechnical Workshop"
+ },
+ {
+  "id": "w517935377-N",
+  "name": "North side, Mechnical Workshop",
+  "lat": 26.187709,
+  "lng": 91.689572,
+  "kind": "campus",
+  "near": "Mechnical Workshop"
+ },
+ {
+  "id": "w640770642-S",
+  "name": "South lawn, Lohit Hostel",
+  "lat": 26.187894,
+  "lng": 91.698441,
+  "kind": "hostel",
+  "near": "Lohit Hostel"
+ },
+ {
+  "id": "w640770642-N",
+  "name": "North side, Lohit Hostel",
+  "lat": 26.190544,
+  "lng": 91.698441,
+  "kind": "hostel",
+  "near": "Lohit Hostel"
+ },
+ {
+  "id": "w640776537-S",
+  "name": "South lawn, General Gym",
+  "lat": 26.190661,
+  "lng": 91.697845,
+  "kind": "campus",
+  "near": "General Gym"
+ },
+ {
+  "id": "w640776537-N",
+  "name": "North side, General Gym",
+  "lat": 26.191487,
+  "lng": 91.697845,
+  "kind": "campus",
+  "near": "General Gym"
+ },
+ {
+  "id": "w684576018-S",
+  "name": "South lawn, IITG Hospital",
+  "lat": 26.196119,
+  "lng": 91.697502,
+  "kind": "campus",
+  "near": "IITG Hospital"
+ },
+ {
+  "id": "w684576018-N",
+  "name": "North side, IITG Hospital",
+  "lat": 26.197041,
+  "lng": 91.697502,
+  "kind": "campus",
+  "near": "IITG Hospital"
+ },
+ {
+  "id": "w684576019-S",
+  "name": "South lawn, Guest House",
+  "lat": 26.196031,
+  "lng": 91.696031,
+  "kind": "campus",
+  "near": "Guest House"
+ },
+ {
+  "id": "w684576019-N",
+  "name": "North side, Guest House",
+  "lat": 26.197268,
+  "lng": 91.696031,
+  "kind": "campus",
+  "near": "Guest House"
+ },
+ {
+  "id": "w684576023-S",
+  "name": "South lawn, Conference Hall",
+  "lat": 26.190765,
+  "lng": 91.692474,
+  "kind": "campus",
+  "near": "Conference Hall"
+ },
+ {
+  "id": "w684576023-N",
+  "name": "North side, Conference Hall",
+  "lat": 26.191516,
+  "lng": 91.692474,
+  "kind": "campus",
+  "near": "Conference Hall"
+ },
+ {
+  "id": "w684576024-S",
+  "name": "South lawn, Lecture Halls",
+  "lat": 26.188515,
+  "lng": 91.691458,
+  "kind": "campus",
+  "near": "Lecture Halls"
+ },
+ {
+  "id": "w684576024-N",
+  "name": "North side, Lecture Halls",
+  "lat": 26.189454,
+  "lng": 91.691458,
+  "kind": "campus",
+  "near": "Lecture Halls"
+ },
+ {
+  "id": "w912248048-S",
+  "name": "South lawn, Disang Hostel",
+  "lat": 26.185953,
+  "lng": 91.696827,
+  "kind": "hostel",
+  "near": "Disang Hostel"
+ },
+ {
+  "id": "w912248048-N",
+  "name": "North side, Disang Hostel",
+  "lat": 26.187085,
+  "lng": 91.696827,
+  "kind": "hostel",
+  "near": "Disang Hostel"
+ },
+ {
+  "id": "w912248052-S",
+  "name": "South lawn, Planning and Management Section",
+  "lat": 26.188605,
+  "lng": 91.694677,
+  "kind": "campus",
+  "near": "Planning and Management Section"
+ },
+ {
+  "id": "w912248052-N",
+  "name": "North side, Planning and Management Section",
+  "lat": 26.189279,
+  "lng": 91.694677,
+  "kind": "campus",
+  "near": "Planning and Management Section"
+ },
+ {
+  "id": "w912248054-S",
+  "name": "South lawn, Core 5",
+  "lat": 26.185227,
+  "lng": 91.689369,
+  "kind": "campus",
+  "near": "Core 5"
+ },
+ {
+  "id": "w912248054-N",
+  "name": "North side, Core 5",
+  "lat": 26.186108,
+  "lng": 91.689369,
+  "kind": "campus",
+  "near": "Core 5"
+ },
+ {
+  "id": "w1336870219-S",
+  "name": "South lawn, Gaurang Hostel",
+  "lat": 26.191149,
+  "lng": 91.70089,
+  "kind": "hostel",
+  "near": "Gaurang Hostel"
+ },
+ {
+  "id": "w1336870219-N",
+  "name": "North side, Gaurang Hostel",
+  "lat": 26.192496,
+  "lng": 91.70089,
+  "kind": "hostel",
+  "near": "Gaurang Hostel"
+ }
+]

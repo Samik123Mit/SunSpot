@@ -1,0 +1,194 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: SunSpot - hyperlocal winter sunlight intelligence (AWS Winter Hacks 2026)
+
+Parameters:
+  ModelId:
+    Type: String
+    Default: us.amazon.nova-pro-v1:0
+    Description: Bedrock model or inference-profile id used by the Strands agent
+  ModelRegion:
+    Type: String
+    Default: ''
+    Description: Region for Bedrock calls (blank = stack region)
+  AlertEmail:
+    Type: String
+    Default: ''
+    Description: Optional email subscribed to sun alerts (confirm the SNS email)
+
+Conditions:
+  HasEmail: !Not [!Equals [!Ref AlertEmail, '']]
+
+Globals:
+  Function:
+    Runtime: python3.12
+    Architectures: [x86_64]
+    Timeout: 30
+    MemorySize: 1024
+    Tracing: Active
+    Layers: [!Ref EngineLayer]
+    Environment:
+      Variables:
+        TABLE_NAME: !Ref Table
+        BUCKET_NAME: !Ref DataBucket
+
+Resources:
+  # ---------- data ----------
+  Table:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - {AttributeName: PK, AttributeType: S}
+        - {AttributeName: SK, AttributeType: S}
+      KeySchema:
+        - {AttributeName: PK, KeyType: HASH}
+        - {AttributeName: SK, KeyType: RANGE}
+      TimeToLiveSpecification: {AttributeName: expires, Enabled: true}
+
+  DataBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault: {SSEAlgorithm: AES256}
+      LifecycleConfiguration:
+        Rules:
+          - {Id: expire-heatmaps, Status: Enabled, Prefix: heatmap/, ExpirationInDays: 14}
+
+  AlertTopic:
+    Type: AWS::SNS::Topic
+    Properties: {DisplayName: SunSpot}
+
+  AlertEmailSub:
+    Type: AWS::SNS::Subscription
+    Condition: HasEmail
+    Properties: {TopicArn: !Ref AlertTopic, Protocol: email, Endpoint: !Ref AlertEmail}
+
+  ScheduleGroup:
+    Type: AWS::Scheduler::ScheduleGroup
+    Properties: {Name: !Sub '${AWS::StackName}-alerts'}
+
+  # ---------- shared engine (solar geometry + shadow ray casting + planner) ----------
+  EngineLayer:
+    Type: AWS::Serverless::LayerVersion
+    Properties:
+      ContentUri: engine/
+      CompatibleRuntimes: [python3.12]
+    Metadata:
+      BuildMethod: python3.12
+
+  # ---------- API ----------
+  HttpApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      CorsConfiguration:
+        AllowOrigins: ['*']
+        AllowMethods: [GET, POST, OPTIONS]
+        AllowHeaders: [content-type]
+
+  ApiFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: functions/api/
+      Handler: app.handler
+      Environment:
+        Variables:
+          SCHEDULER_ROLE_ARN: !GetAtt SchedulerRole.Arn
+          NOTIFY_FN_ARN: !GetAtt NotifyFunction.Arn
+          SCHEDULE_GROUP: !Ref ScheduleGroup
+      Policies:
+        - DynamoDBCrudPolicy: {TableName: !Ref Table}
+        - S3ReadPolicy: {BucketName: !Ref DataBucket}
+        - Statement:
+            - {Effect: Allow, Action: [scheduler:CreateSchedule], Resource: !Sub 'arn:aws:scheduler:${AWS::Region}:${AWS::AccountId}:schedule/${ScheduleGroup}/*'}
+            - {Effect: Allow, Action: [iam:PassRole], Resource: !GetAtt SchedulerRole.Arn}
+      Events:
+        Proxy:
+          Type: HttpApi
+          Properties: {ApiId: !Ref HttpApi, Path: '/{proxy+}', Method: ANY}
+
+  AgentFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: functions/agent/
+      Handler: app.handler
+      Timeout: 29
+      MemorySize: 1536
+      Environment:
+        Variables:
+          MODEL_ID: !Ref ModelId
+          MODEL_REGION: !Ref ModelRegion
+          SCHEDULER_ROLE_ARN: !GetAtt SchedulerRole.Arn
+          NOTIFY_FN_ARN: !GetAtt NotifyFunction.Arn
+          SCHEDULE_GROUP: !Ref ScheduleGroup
+      Policies:
+        - DynamoDBCrudPolicy: {TableName: !Ref Table}
+        - Statement:
+            - {Effect: Allow, Action: [bedrock:InvokeModel, bedrock:InvokeModelWithResponseStream, bedrock:Converse, bedrock:ConverseStream], Resource: '*'}
+            - {Effect: Allow, Action: [scheduler:CreateSchedule], Resource: !Sub 'arn:aws:scheduler:${AWS::Region}:${AWS::AccountId}:schedule/${ScheduleGroup}/*'}
+            - {Effect: Allow, Action: [iam:PassRole], Resource: !GetAtt SchedulerRole.Arn}
+      Events:
+        Ask:
+          Type: HttpApi
+          Properties: {ApiId: !Ref HttpApi, Path: /agent, Method: POST}
+
+  # ---------- alerts: EventBridge Scheduler -> Notify -> SNS ----------
+  NotifyFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: functions/notify/
+      Handler: app.handler
+      Environment:
+        Variables: {TOPIC_ARN: !Ref AlertTopic}
+      Policies:
+        - DynamoDBCrudPolicy: {TableName: !Ref Table}
+        - SNSPublishMessagePolicy: {TopicName: !GetAtt AlertTopic.TopicName}
+
+  SchedulerRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - {Effect: Allow, Principal: {Service: scheduler.amazonaws.com}, Action: sts:AssumeRole}
+      Policies:
+        - PolicyName: invoke-notify
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - {Effect: Allow, Action: lambda:InvokeFunction, Resource: !Sub 'arn:aws:lambda:${AWS::Region}:${AWS::AccountId}:function:${AWS::StackName}-*'}
+
+  # ---------- nightly sun-hours heat map ----------
+  PrecomputeFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: functions/precompute/
+      Handler: app.handler
+      Timeout: 300
+      MemorySize: 2048
+      Policies:
+        - DynamoDBReadPolicy: {TableName: !Ref Table}
+        - S3CrudPolicy: {BucketName: !Ref DataBucket}
+      Events:
+        Nightly:
+          Type: ScheduleV2
+          Properties:
+            ScheduleExpression: cron(5 0 * * ? *)
+            ScheduleExpressionTimezone: Asia/Kolkata
+
+Outputs:
+  ApiUrl:
+    Description: Put this in frontend/.env as VITE_API_URL
+    Value: !Sub 'https://${HttpApi}.execute-api.${AWS::Region}.amazonaws.com'
+  TableName:
+    Value: !Ref Table
+  AlertTopicArn:
+    Value: !Ref AlertTopic
+  PrecomputeFunctionName:
+    Value: !Ref PrecomputeFunction

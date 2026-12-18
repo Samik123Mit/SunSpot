@@ -1,0 +1,128 @@
+# ☀️ SunSpot: find your sun
+
+**Hyperlocal winter sunlight intelligence.** Weather apps tell you the *city* is sunny. SunSpot tells you whether **your balcony, hostel lawn or rooftop** gets direct sun, when, and for how long. It also learns from you when it's wrong.
+
+Built for **AWS Winter Hacks 2026** (WeMakeDevs × AWS Builder Center). Pilot campus: **IIT Guwahati**.
+
+![SunSpot map](docs/img/map.png)
+
+## The problem
+
+In winter, days are short, fog sits until late morning, and dense buildings throw long shadows (the sun peaks at only ~40° in Guwahati in December). People in hostels and ground-floor rooms struggle to:
+
+- dry clothes (damp laundry for days is a real winter complaint),
+- find a warm, sunny spot to study or sit,
+- plan time outdoors at all.
+
+Weather apps forecast the sky over a city, not the light falling on one spot.
+
+## What SunSpot does
+
+| Feature | What it does |
+|---|---|
+| **Live shadow map** | 3D campus with real-time building shadows. Scrub or play the day, pick any date (solstice included). |
+| **Tap any spot** | Direct-sun windows, a 24h sun/shade ribbon, *why* sun is lost ("shadow of Lohit Hostel, 25 min"), and a fog/cloud-aware forecast. |
+| **Clothes-drying score** | 0–100 from direct-sun minutes + humidity + wind (Open-Meteo). |
+| **AR Sun Path scan** | Point your phone at the skyline: today's sun arc is drawn over the camera view. Tap obstacle tops, or use **Auto skyline** (sky segmentation on the camera frame). Captures trees, hills and water tanks that no map has. Laptop fallback: sky editor. |
+| **Self-correcting model** | Report "sunny / shady here". If the model disagrees, it works out which building is responsible and updates its height, and the map visibly corrects itself. If no building can explain it, it flags an unmapped obstacle (tree/hill) and suggests a scan. |
+| **AI assistant** | *Strands Agents + Amazon Bedrock* with geometry tools: "Find a sunny spot to study 2–4 pm within 10 min", "When does my balcony get sun tomorrow? Remind me." Shows its tool trace. |
+| **Smart alerts** | EventBridge Scheduler → Lambda → SNS: "Sun on your balcony in 10 min." |
+| **Sun-hours heat map** | Hours of direct sun per 12 m cell for the whole campus, precomputed nightly by Lambda (or on-device). |
+| **Field validation mode** | Log sunny/shady/"sun just arrived" at real spots. Live scorecard: agreement %, timing error in minutes, CSV export. |
+
+## How it works
+
+```mermaid
+flowchart LR
+  subgraph Client["React PWA (AWS Amplify Hosting)"]
+    MAP["MapLibre 3D map<br/>shadow union, heat map"]
+    AR["AR scan<br/>camera + orientation + sky segmentation"]
+    ENG["TS shadow engine<br/>(100% parity with Lambda)"]
+  end
+  subgraph AWS
+    API["API Gateway (HTTP)"]
+    FN["Lambda: API<br/>sun / reports / spots / alerts"]
+    AG["Lambda: Agent<br/>Strands Agents"]
+    BR["Amazon Bedrock<br/>Nova Pro"]
+    DDB[("DynamoDB<br/>heights, reports, spots, alerts")]
+    S3[("S3<br/>heat maps")]
+    PRE["Lambda: nightly precompute"]
+    SCH["EventBridge Scheduler"]
+    NOT["Lambda: notify"]
+    SNS["SNS"]
+    L["Lambda Layer:<br/>solar + ray-casting engine (numpy)"]
+  end
+  OM["Open-Meteo<br/>DNI, cloud, visibility"]
+  OSM["OpenStreetMap footprints"]
+  Client --> API --> FN --> DDB
+  API --> AG --> BR
+  AG --> DDB
+  AG --> SCH
+  FN --> SCH --> NOT --> SNS
+  PRE --> S3 --> FN
+  FN -.-> OM
+  AG -.-> OM
+  OSM -.build.-> L
+  L -.-> FN & AG & PRE
+```
+
+**Core algorithm.** Solar position uses the SunCalc algorithm (~0.1° accuracy). Buildings are 2.5D prisms (footprint + height). A point is in direct sun iff a ray toward the sun clears every building: at the first wall it crosses (distance *t*), the ray height *t·tan(altitude)* must exceed the roof. Shadows on the map are the union of each footprint swept along the shadow vector. **Real sun** additionally requires direct normal irradiance ≥ 120 W/m² (the WMO sunshine definition), so fog and cloud remove minutes.
+
+**Self-correction.** On a disagreement report, the responsible building's height moves toward the value that would make the observation true: *h ← h + 0.7·(target − h)*, but only for physically plausible errors (otherwise the obstacle is classed as unmapped). Learned heights live in DynamoDB and feed every later prediction and the nightly heat map.
+
+**Same engine twice.** The engine runs in Python (Lambda layer) and TypeScript (browser, offline). A parity test checks 500 random campus points × times: **100% identical verdicts, sun angle within 0.01°**.
+
+## AWS services used
+
+| Service | Role |
+|---|---|
+| **Strands Agents** (AWS open source) | Agent loop with 5 tools: sun windows, spot ranking, weather, saved spots, alert scheduling |
+| **Amazon Bedrock** (Nova Pro, configurable) | LLM behind the agent |
+| **AWS SAM** (AWS open source) | Whole backend as IaC, one-command deploy |
+| **AWS Lambda** (×4) + **Lambda Layer** | API, agent, notify, nightly precompute; shared engine layer |
+| **Amazon API Gateway** (HTTP API) | REST endpoints + CORS |
+| **Amazon DynamoDB** | Single-table: learned heights, reports, spots, alerts (TTL) |
+| **Amazon S3** | Precomputed sun-hours heat maps (lifecycle 14 days) |
+| **Amazon EventBridge Scheduler** | One-time "sun is coming" alerts + nightly cron |
+| **Amazon SNS** | Alert delivery (email; extendable to SMS/push) |
+| **AWS Amplify Hosting** | PWA hosting over HTTPS (required for camera + sensors) |
+| **AWS X-Ray / CloudWatch** | Tracing + structured metric logs |
+
+**Cost estimate (1,000 active users/month):** Lambda, API Gateway, DynamoDB, S3, SNS and EventBridge all stay in or near the free tier (< $2). Bedrock Nova Pro at ~15k tokens per question costs roughly 1–2 ¢/question, so ~$15 for 1,000 questions. Amplify hosting is about $1. **Total ≈ $20/month**, well within the team's $225 credits. (Approximate. Check current Bedrock pricing.)
+
+## Run it
+
+**Frontend only (demo mode, fully on-device):**
+```bash
+cd frontend && npm ci && npm run dev
+```
+Everything except the Bedrock agent and server alerts works offline. The assistant falls back to an on-device planner with the same tools.
+
+**Full AWS deploy:** see [docs/DEPLOY.md](docs/DEPLOY.md) (≈15 min).
+
+**Tests:**
+```bash
+cd backend && python3 -m pytest -q tests     # engine, shadows, self-correction, heat map
+cd frontend && npx vitest run                # TS engine + Python parity
+```
+
+## Data and honesty
+
+- Building footprints: © OpenStreetMap contributors (ODbL), 43 IITG buildings. Heights: 11 from OSM `building:levels`, 32 **estimated** from building type and flagged as such in the UI. The self-correction loop and field validation exist precisely because these are estimates.
+- Terrain (the hills around campus) isn't in the 2.5D model. The AR scan captures it per spot.
+- Weather: Open-Meteo (no key).
+- Vitamin D: SunSpot gives general awareness only. No diagnosis, dosing or medical claims.
+
+## Repo map
+
+```
+frontend/   React + Vite PWA (MapLibre, TS shadow engine, AR scan, chat, field mode)
+backend/    AWS SAM app: template.yaml, engine layer (Python), 4 Lambda functions, tests
+scripts/    fetch_osm.py (any campus/bbox), build_data.py (heights + spots)
+data/raw/   OSM extract for IIT Guwahati
+docs/       DEPLOY, WRITEUP, VIDEO_SCRIPT, FIELD_VALIDATION, SURVEY
+```
+
+## Roadmap
+
+Sunny walking routes · rooftop-solar placement scoring · any city via Google Open Buildings 2.5D · terrain from DEMs · elderly-care sun reminders · Hindi/Assamese voice via Amazon Polly.

@@ -1,0 +1,102 @@
+import { useMemo, useState } from 'react'
+import type { AppState } from '../App'
+import type { Correction } from '../engine/city'
+import { timeline, windows, dryingScore, lostBy, distM, type Spot } from '../engine/planner'
+import { atMinute, fmtMin, istDateStr, minutesOfDayIST } from '../engine/solar'
+import { DayRibbon, Icon } from './ui'
+
+interface Props {
+  state: AppState; picked: { lat: number; lng: number } | null; onClose: () => void
+  report: (lat: number, lng: number, o: 'sunny' | 'shady', kind?: string, when?: Date) => Promise<Correction | null>
+  scheduleAlert: (atMin: number, d: string, title: string, body: string, lat: number, lng: number) => Promise<any>
+  notify: (t: string, tone?: 'sun' | 'info') => void; onSave: (s: Spot) => void; onAsk: () => void
+}
+
+export default function PointSheet({ state, picked, onClose, report, scheduleAlert, notify, onSave, onAsk }: Props) {
+  const { city, date, minute, wx, loc } = state
+  const p = picked ?? loc
+  const [result, setResult] = useState<Correction | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [name, setName] = useState('')
+  const inside = city.buildingAt(p.lng, p.lat)
+  const near = useMemo(() => {
+    let best: { n: string; d: number } | null = null
+    for (const b of city.buildings) if (b.name) {
+      const d = Math.min(...b.lonlat.map(([lo, la]) => distM(p.lat, p.lng, la, lo)))
+      if (!best || d < best.d) best = { n: b.name, d }
+    }
+    return best
+  }, [city, p.lat, p.lng])
+
+  const samples = useMemo(() => timeline(city, p.lat, p.lng, date, 300, 1110, 5, wx), [city, p.lat, p.lng, date, wx, state.cityVersion])
+  const win = windows(samples), geo = windows(samples, 'geo')
+  const total = win.reduce((a, w) => a + w.minutes, 0), geoTotal = geo.reduce((a, w) => a + w.minutes, 0)
+  const lost = lostBy(samples).slice(0, 3)
+  const dry = dryingScore(samples, wx, date)
+  const cur = samples.find(s => s.m >= minute)
+  const isToday = date === istDateStr()
+  const nowM = isToday ? minutesOfDayIST(new Date()) : 0
+  const next = win.find(w => w.s > nowM + 10)
+  const title = picked ? (inside ? `Rooftop of ${inside.name || 'a building'}` : near && near.d < 250 ? `Near ${near.n}` : 'Selected spot') : loc.real ? 'Your location' : 'Campus demo location'
+
+  const doReport = async (o: 'sunny' | 'shady') => {
+    setBusy(true)
+    const r = await report(p.lat, p.lng, o, 'report', atMinute(date, minute))
+    setResult(r); setBusy(false)
+  }
+
+  return (
+    <div className="sheet">
+      <div className="sheet-head">
+        <div>
+          <h2>{title}</h2>
+          <small>{p.lat.toFixed(5)}, {p.lng.toFixed(5)}{inside ? ` · model height ${inside.height} m (${inside.heightSource.replace('_', ' ')})` : ''}</small>
+        </div>
+        {picked && <button className="icon-btn" onClick={onClose} aria-label="Close"><Icon name="close" /></button>}
+      </div>
+
+      <div className="stat-row">
+        <div className="stat big"><b>{Math.floor(total / 60)}h {total % 60}m</b><span>direct sun {isToday ? 'today' : date}</span></div>
+        <div className={`stat badge ${cur?.real ? 'b-sun' : 'b-shade'}`}><b>{cur?.real ? '☀ Sun' : '☁ Shade'}</b><span>at {fmtMin(minute)}{cur?.why && !cur.real ? `, ${cur.why}` : ''}</span></div>
+      </div>
+      <DayRibbon samples={samples} nowMin={minute} />
+      <div className="windows">{win.length ? win.map(w => <span key={w.s} className="win">{w.start}–{w.end}</span>) : <span className="muted">No direct sun on this day</span>}</div>
+      {geoTotal > total && <p className="note">Buildings alone allow {Math.floor(geoTotal / 60)}h {geoTotal % 60}m; fog/cloud forecast removes {geoTotal - total} min.</p>}
+      {lost.length > 0 && <div className="lost"><h4>Where the sun goes</h4>{lost.map(([why, m]) => <div key={why}><span>{why}</span><b>{m} min</b></div>)}</div>}
+
+      <div className="dry">
+        <div className="dry-head"><h4>Clothes-drying score</h4><b className={`dry-${dry.label.toLowerCase().replace(' ', '')}`}>{dry.score}/100 · {dry.label}</b></div>
+        <div className="meter"><i style={{ width: `${dry.score}%` }} /></div>
+        <small>9 AM–4 PM: {Math.round(dry.sun * 100)}% direct sun · humidity {dry.rh}% · wind {dry.wind} km/h</small>
+      </div>
+
+      <div className="block">
+        <h4>Is the model right? <small>(teaches it, at {fmtMin(minute)})</small></h4>
+        <div className="btn-row">
+          <button className="btn sun" disabled={busy} onClick={() => doReport('sunny')}><Icon name="sun" /> Sunny here</button>
+          <button className="btn shade" disabled={busy} onClick={() => doReport('shady')}><Icon name="cloud" /> Shady here</button>
+        </div>
+        {result && <div className={`learn ${result.agree ? 'ok' : 'fix'}`}>
+          {result.agree ? <>✓ Matches prediction ({result.predicted}). Logged as validation.</> :
+            result.change?.type === 'height' ? <>Model said <b>{result.predicted}</b>. Learned: <b>{result.change.building}</b> {result.change.oldHeight} → <b>{result.change.newHeight} m</b>. Map updated.</> :
+              <>Model said <b>{result.predicted}</b>. {result.change?.type === 'unmodelled' ? result.change.note : ''}</>}
+        </div>}
+      </div>
+
+      <div className="block">
+        <div className="btn-row">
+          <button className="btn" disabled={!isToday || !next} onClick={async () => {
+            if (!next) return
+            await scheduleAlert(next.s - 10, date, `Sun ${picked ? 'at your spot' : 'near you'} in 10 min`, `Direct sun ${next.start}–${next.end} ${title.toLowerCase()}.`, p.lat, p.lng)
+            notify(`Alert set for ${fmtMin(next.s - 10)}`, 'sun')
+          }}><Icon name="bell" /> {next && isToday ? `Alert me at ${fmtMin(next.s - 10)}` : 'No upcoming window'}</button>
+          <button className="btn ghost" onClick={onAsk}><Icon name="spark" /> Ask SunSpot</button>
+        </div>
+        <div className="save-row">
+          <input placeholder="Name this spot (e.g. My balcony)" value={name} onChange={e => setName(e.target.value)} />
+          <button className="btn" disabled={!name.trim()} onClick={() => { onSave({ id: 's' + Date.now(), name: name.trim(), lat: p.lat, lng: p.lng }); setName('') }}><Icon name="save" /></button>
+        </div>
+      </div>
+    </div>
+  )
+}
