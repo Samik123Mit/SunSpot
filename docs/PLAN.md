@@ -1,4 +1,4 @@
-# Remaining plan (deadline Sun Dec 20, midnight IST; submit by 10 PM)
+# Remaining plan (team The Slayers; data sheets: SunSpot_Data_Collection.xlsx) (deadline Sun Dec 20, midnight IST; submit by 10 PM)
 
 | When | Who | Task |
 |---|---|---|

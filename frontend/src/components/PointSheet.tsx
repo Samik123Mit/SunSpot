@@ -4,6 +4,7 @@ import type { Correction } from '../engine/city'
 import { timeline, windows, dryingScore, lostBy, distM, type Spot } from '../engine/planner'
 import { atMinute, fmtMin, istDateStr, minutesOfDayIST } from '../engine/solar'
 import { DayRibbon, Icon } from './ui'
+import { shareSunCard } from '../lib/shareCard'
 
 interface Props {
   state: AppState; picked: { lat: number; lng: number } | null; onClose: () => void
@@ -94,7 +95,8 @@ export default function PointSheet({ state, picked, onClose, report, scheduleAle
             await scheduleAlert(next.s - 10, date, `Sun ${picked ? 'at your spot' : 'near you'} in 10 min`, `Direct sun ${next.start}–${next.end} ${title.toLowerCase()}.`, p.lat, p.lng)
             notify(`Alert set for ${fmtMin(next.s - 10)}`, 'sun')
           }}><Icon name="bell" /> {next && isToday ? `Alert me at ${fmtMin(next.s - 10)}` : 'No upcoming window'}</button>
-          <button className="btn ghost" onClick={onAsk}><Icon name="spark" /> Ask SunSpot</button>
+          <button className="btn ghost" onClick={onAsk}><Icon name="spark" /> Ask</button>
+          <button className="btn ghost" onClick={async () => { const r = await shareSunCard({ title: name.trim() || title, subtitle: floor ? `Floor ${floor}` : (inside ? 'Rooftop' : 'Ground level'), date: isToday ? 'Today' : date, samples, windows: win, drying: dry.score, dryLabel: dry.label }); if (r === 'downloaded') notify('Card saved, share it!') }}><Icon name="download" /> Share card</button>
         </div>
         <div className="save-row">
           <input placeholder="Name this spot (e.g. My balcony)" value={name} onChange={e => setName(e.target.value)} />

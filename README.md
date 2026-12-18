@@ -2,7 +2,7 @@
 
 **Hyperlocal winter sunlight intelligence.** Weather apps tell you the *city* is sunny. SunSpot tells you whether **your balcony, hostel lawn or rooftop** gets direct sun, when, and for how long. It also learns from you when it's wrong.
 
-Built for **AWS Winter Hacks 2026** (WeMakeDevs × AWS Builder Center). Pilot campus: **IIT Guwahati**.
+Built by **team The Slayers** (Samiksha Mitra, Rupangkan Mazumdar) for **AWS Winter Hacks 2026** (WeMakeDevs × AWS Builder Center). Pilot campus: **IIT Guwahati**.
 
 ![SunSpot map](docs/img/map.png)
 
@@ -23,6 +23,9 @@ Weather apps forecast the sky over a city, not the light falling on one spot.
 | **Live shadow map** | 3D campus with real-time building shadows. Scrub or play the day, pick any date (solstice included). |
 | **Tap any spot** | Direct-sun windows, a 24h sun/shade ribbon, *why* sun is lost ("shadow of Lohit Hostel, 25 min"), and a fog/cloud-aware forecast. |
 | **Clothes-drying score** | 0–100 from direct-sun minutes + humidity + wind (Open-Meteo). |
+| **Balcony planner** | Pick ground / floor 1 / 2 / 3: the ray starts at your height. Every hostel has south- and north-side balconies modelled per floor; ask "Which side of Lohit is best to dry clothes?" |
+| **Hills included** | Terrain horizon from a 4,026-point elevation grid (Copernicus DEM via Open-Meteo): the hills west and south of campus clip early-morning and late-afternoon sun. |
+| **Share card** | One tap makes a 1080×1350 card ("My balcony: 3h 20m of sun") for WhatsApp/Instagram. |
 | **AR Sun Path scan** | Point your phone at the skyline: today's sun arc is drawn over the camera view. Tap obstacle tops, or use **Auto skyline** (sky segmentation on the camera frame). Captures trees, hills and water tanks that no map has. Laptop fallback: sky editor. |
 | **Self-correcting model** | Report "sunny / shady here". If the model disagrees, it works out which building is responsible and updates its height, and the map visibly corrects itself. If no building can explain it, it flags an unmapped obstacle (tree/hill) and suggests a scan. |
 | **AI assistant** | *Strands Agents + Amazon Bedrock* with geometry tools: "Find a sunny spot to study 2–4 pm within 10 min", "When does my balcony get sun tomorrow? Remind me." Shows its tool trace. |
@@ -66,17 +69,17 @@ flowchart LR
   L -.-> FN & AG & PRE
 ```
 
-**Core algorithm.** Solar position uses the SunCalc algorithm (~0.1° accuracy). Buildings are 2.5D prisms (footprint + height). A point is in direct sun iff a ray toward the sun clears every building: at the first wall it crosses (distance *t*), the ray height *t·tan(altitude)* must exceed the roof. Shadows on the map are the union of each footprint swept along the shadow vector. **Real sun** additionally requires direct normal irradiance ≥ 120 W/m² (the WMO sunshine definition), so fog and cloud remove minutes.
+**Core algorithm.** Solar position uses the SunCalc algorithm (~0.1° accuracy). Buildings are 2.5D prisms (footprint + height). A point at height *z* (balcony floor) is in direct sun iff the sun is above the terrain horizon at that azimuth and a ray toward the sun clears every building: at the first wall it crosses (distance *t*), the ray height *z + t·tan(altitude)* must exceed the roof. The terrain horizon is the max of atan(Δh/d) over a DEM march out to 9 km, every 5° of azimuth. Shadows on the map are the union of each footprint swept along the shadow vector. **Real sun** additionally requires direct normal irradiance ≥ 120 W/m² (the WMO sunshine definition), so fog and cloud remove minutes.
 
 **Self-correction.** On a disagreement report, the responsible building's height moves toward the value that would make the observation true: *h ← h + 0.7·(target − h)*, but only for physically plausible errors (otherwise the obstacle is classed as unmapped). Learned heights live in DynamoDB and feed every later prediction and the nightly heat map.
 
-**Same engine twice.** The engine runs in Python (Lambda layer) and TypeScript (browser, offline). A parity test checks 500 random campus points × times: **100% identical verdicts, sun angle within 0.01°**.
+**Same engine twice.** The engine runs in Python (Lambda layer) and TypeScript (browser, offline). A parity test checks 500 random campus points × times × floor heights, with terrain: **100% identical verdicts, sun angle within 0.01°**.
 
 ## AWS services used
 
 | Service | Role |
 |---|---|
-| **Strands Agents** (AWS open source) | Agent loop with 5 tools: sun windows, spot ranking, weather, saved spots, alert scheduling |
+| **Strands Agents** (AWS open source) | Agent loop with 6 tools: sun windows, spot ranking, balcony comparison, weather, saved spots, alert scheduling |
 | **Amazon Bedrock** (Nova Pro, configurable) | LLM behind the agent |
 | **AWS SAM** (AWS open source) | Whole backend as IaC, one-command deploy |
 | **AWS Lambda** (×4) + **Lambda Layer** | API, agent, notify, nightly precompute; shared engine layer |
@@ -108,8 +111,8 @@ cd frontend && npx vitest run                # TS engine + Python parity
 
 ## Data and honesty
 
-- Building footprints: © OpenStreetMap contributors (ODbL), 43 IITG buildings. Heights: 11 from OSM `building:levels`, 32 **estimated** from building type and flagged as such in the UI. The self-correction loop and field validation exist precisely because these are estimates.
-- Terrain (the hills around campus) isn't in the 2.5D model. The AR scan captures it per spot.
+- Building footprints: © OpenStreetMap contributors (ODbL), 45 IITG buildings (+ Dhansiri and Married Scholars hostels from OSM outlines). Heights: named buildings are ground + 3 floors (team-reported, 14.7 m); 13 small unnamed ones are **estimated** and flagged in the UI. The self-correction loop and field validation exist because heights are approximate. Missing buildings (Core 1–4, KV School, ...) are being pinned by the team.
+- Terrain: Copernicus DEM GLO-90 via the Open-Meteo Elevation API (~220 m grid). Trees and small structures are captured per spot by the AR scan.
 - Weather: Open-Meteo (no key).
 - Vitamin D: SunSpot gives general awareness only. No diagnosis, dosing or medical claims.
 

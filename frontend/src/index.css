@@ -215,3 +215,9 @@ b.ok { color: var(--ok); }
 .floor-row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; font-size: .78rem; font-weight: 700; color: var(--muted); }
 .floor-row button { border: 1px solid var(--line); background: #FFFCF5; border-radius: 99px; padding: 4px 10px; font-size: .76rem; font-weight: 600; color: var(--ink); }
 .floor-row button.on { background: var(--ink); color: var(--sun3); border-color: var(--ink); }
+.onb { position: fixed; inset: 0; background: rgba(15,23,42,.55); backdrop-filter: blur(4px); display: grid; place-items: center; z-index: 100; padding: 20px; }
+.onb-card { background: var(--bg); border-radius: 24px; padding: 26px; max-width: 420px; width: 100%; display: flex; flex-direction: column; gap: 12px; box-shadow: 0 20px 60px rgba(0,0,0,.25); position: relative; overflow: hidden; }
+.onb-card h2 { font-size: 1.5rem; line-height: 1.2; position: relative; }
+.onb-card p { margin: 0; color: var(--ink2); line-height: 1.5; position: relative; }
+.onb-sun { position: absolute; right: -60px; top: -60px; width: 220px; height: 220px; border-radius: 50%; background: radial-gradient(circle, #FDE047, rgba(249,115,22,.35) 55%, transparent 70%); }
+.onb-dots { display: flex; gap: 6px; } .onb-dots i { width: 8px; height: 8px; border-radius: 50%; background: #E2C9A0; } .onb-dots i.on { background: var(--sun2); width: 22px; border-radius: 6px; }

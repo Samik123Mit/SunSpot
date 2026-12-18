@@ -12,6 +12,7 @@ import ScanView from './components/ScanView'
 import AskView from './components/AskView'
 import FieldView from './components/FieldView'
 import { Logo, Icon } from './components/ui'
+import Onboarding from './components/Onboarding'
 
 export type Tab = 'map' | 'scan' | 'ask' | 'field'
 export interface Obs { id: string; time: string; lat: number; lng: number; observed: 'sunny' | 'shady'; predicted: 'sunny' | 'shady'; agree: boolean; kind: string; change?: string }
@@ -41,6 +42,7 @@ export default function App() {
   const [obs, setObs] = useState<Obs[]>(() => load('obs', []))
   const [toast, setToast] = useState<{ text: string; tone?: 'sun' | 'info' } | null>(null)
   const [flash, setFlash] = useState<string | null>(null)
+  const [onb, setOnb] = useState(() => !load('onboarded', false))
 
   useEffect(() => {
     Promise.all([fetch('/data/buildings.geojson').then(r => r.json()), fetch('/data/campus.json').then(r => r.json()), fetch('/data/spots.json').then(r => r.json())])
@@ -170,6 +172,7 @@ export default function App() {
           <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}><Icon name={ic} /><span>{label}</span></button>)}
       </nav>
       {toast && <div className={`toast toast-${toast.tone}`}>{toast.text}</div>}
+      {onb && <Onboarding onDone={() => { setOnb(false); save('onboarded', true) }} />}
     </div>
   )
 }
