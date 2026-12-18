@@ -83,6 +83,15 @@ Resources:
     Metadata:
       BuildMethod: python3.12
 
+  # Strands Agents + deps, prebuilt for Linux x86_64 / Python 3.12 (avoids Windows-only pywin32 resolution).
+  # Rebuild: scripts/build_agent_layer.sh
+  AgentDepsLayer:
+    Type: AWS::Serverless::LayerVersion
+    Properties:
+      ContentUri: layers/agent-deps.zip
+      CompatibleRuntimes: [python3.12]
+      CompatibleArchitectures: [x86_64]
+
   # ---------- API ----------
   HttpApi:
     Type: AWS::Serverless::HttpApi
@@ -118,6 +127,7 @@ Resources:
     Properties:
       CodeUri: functions/agent/
       Handler: app.handler
+      Layers: [!Ref AgentDepsLayer]
       Timeout: 29
       MemorySize: 1536
       Environment:
