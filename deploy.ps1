@@ -6,7 +6,8 @@ param(
   [string]$Stack = "sunspot",
   [string]$Region = "",
   [string]$ModelId = "",
-  [string]$AppName = "SunSpot"
+  [string]$AppName = "SunSpot",
+  [switch]$FrontendOnly
 )
 $ErrorActionPreference = "Stop"
 function Step($m) { Write-Host "`n==> $m" -ForegroundColor Yellow }
@@ -40,6 +41,7 @@ Write-Host "AWS account $($who.Account) as $($who.Arn)"
 aws lambda list-functions --max-items 1 --region $Region --output json 2>&1 | Out-Null
 if ($LASTEXITCODE -ne 0) { throw "Lambda is blocked in $Region (service control policy). Use your project's home region: settings.aws.com > Projects > your project > Additional info > Region, then: aws configure set region <that-region>" }
 
+if (-not $FrontendOnly) {
 Step "Building backend (SAM)"
 Push-Location backend
 sam build
@@ -67,6 +69,12 @@ $agent = Invoke-RestMethod -Method Post -Uri "$api/agent" -ContentType "applicat
 Write-Host "Agent engine: $($agent.engine)  reply: $($agent.reply)"
 if ($agent.engine -ne "bedrock") { Write-Host "Agent used the fallback. Enable 'Amazon Nova Pro' in Bedrock console > Model access ($Region), then retry." -ForegroundColor Red }
 
+} else {
+  $outs = aws cloudformation describe-stacks --stack-name $Stack --region $Region --query "Stacks[0].Outputs" --output json | ConvertFrom-Json
+  $api = ($outs | Where-Object OutputKey -eq "ApiUrl").OutputValue
+  Write-Host "Frontend only. API: $api"
+}
+
 Step "Building frontend"
 Push-Location frontend
 "VITE_API_URL=$api" | Out-File -Encoding ascii .env
@@ -75,7 +83,16 @@ npm run build
 if ($LASTEXITCODE -ne 0) { throw "frontend build failed" }
 $zip = "$env:TEMP\sunspot-dist.zip"
 if (Test-Path $zip) { Remove-Item $zip }
-Compress-Archive -Path dist\* -DestinationPath $zip
+# Zip with forward-slash entry names (Compress-Archive on Windows PowerShell writes backslashes, which Amplify serves as 404)
+Add-Type -AssemblyName System.IO.Compression
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+$root = (Resolve-Path dist).Path
+$za = [System.IO.Compression.ZipFile]::Open($zip, [System.IO.Compression.ZipArchiveMode]::Create)
+Get-ChildItem $root -Recurse -File | ForEach-Object {
+  $rel = $_.FullName.Substring($root.Length + 1).Replace('\', '/')
+  [System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($za, $_.FullName, $rel) | Out-Null
+}
+$za.Dispose()
 Pop-Location
 
 Step "Publishing to AWS Amplify Hosting"
@@ -87,6 +104,12 @@ if (-not $appId -or $appId -eq "None") {
 $dep = aws amplify create-deployment --app-id $appId --branch-name main --region $Region --output json | ConvertFrom-Json
 Invoke-RestMethod -Method Put -Uri $dep.zipUploadUrl -InFile $zip -ContentType "application/zip" | Out-Null
 aws amplify start-deployment --app-id $appId --branch-name main --job-id $dep.jobId --region $Region | Out-Null
+for ($i = 0; $i -lt 30; $i++) {
+  Start-Sleep -Seconds 5
+  $st = aws amplify get-job --app-id $appId --branch-name main --job-id $dep.jobId --region $Region --query "job.summary.status" --output text
+  Write-Host "  Amplify: $st"
+  if ($st -eq "SUCCEED" -or $st -eq "FAILED") { break }
+}
 $url = "https://main.$appId.amplifyapp.com"
 Write-Host "`nDONE. Live app: $url" -ForegroundColor Green
 Write-Host "API: $api"
