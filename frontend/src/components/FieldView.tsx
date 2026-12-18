@@ -8,7 +8,7 @@ import { Icon } from './ui'
 
 interface Props {
   state: AppState; obs: (Obs & { errMin?: number })[]; setObs: (f: (o: Obs[]) => Obs[]) => void; alerts: LocalAlert[]
-  report: (lat: number, lng: number, o: 'sunny' | 'shady', kind?: string, when?: Date) => Promise<Correction | null>
+  report: (lat: number, lng: number, o: 'sunny' | 'shady', kind?: string, when?: Date, z?: number) => Promise<Correction | null>
   overrides: Record<string, number>; resetHeights: () => void; mySpots: Spot[]; removeSpot: (id: string) => void
 }
 

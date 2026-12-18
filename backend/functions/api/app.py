@@ -39,7 +39,7 @@ def handler(event, _ctx):
             lat, lng = float(q["lat"]), float(q["lng"])
             hz = json.loads(q["horizon"]) if q.get("horizon") else None
             city = City.load(store.overrides())
-            return _resp(200, sun_report(city, lat, lng, q.get("date"), Weather(fetch_weather(lat, lng)), hz))
+            return _resp(200, sun_report(city, lat, lng, q.get("date"), Weather(fetch_weather(lat, lng)), hz, float(q.get("z", 0))))
 
         if path == "/reports" and method == "POST":
             b = _body(event)
@@ -47,7 +47,7 @@ def handler(event, _ctx):
             if when.tzinfo is None:
                 when = when.replace(tzinfo=TZ)
             city = City.load(store.overrides(max_age=0))
-            res = apply_report(city, float(b["lng"]), float(b["lat"]), when, b["observed"])
+            res = apply_report(city, float(b["lng"]), float(b["lat"]), when, b["observed"], float(b.get("z", 0)))
             ch = res.get("change") or {}
             if ch.get("type") == "height":
                 store.save_height(ch["building_id"], ch["new_height"], ch["old_height"])

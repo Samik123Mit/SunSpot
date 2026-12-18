@@ -6,16 +6,18 @@ export interface Sample { m: number; geo: boolean; real: boolean; why: string | 
 export interface Win { start: string; end: string; minutes: number; s: number; e: number }
 
 export function timeline(city: City, lat: number, lng: number, dateStr: string, from = 300, to = 1110, step = 5,
-  wx: Wx | null = null, horizon: Horizon | null = null): Sample[] {
+  wx: Wx | null = null, horizon: Horizon | null = null, z = 0, terrain = true): Sample[] {
   const out: Sample[] = []
   const inside = city.buildingAt(lng, lat)
+  const terr = terrain && city.dem ? city.terrainHorizon(lng, lat, z) : null
   for (let m = from; m <= to; m += step) {
     const { alt, az } = sunPosition(atMinute(dateStr, m), lat, lng)
     let geo = false, why: string | null = null
     if (alt <= 0) why = 'night'
     else if (horizon && horizon.length && alt <= horizonAlt(horizon, az)) why = 'obstacle on your horizon'
+    else if (terr && alt <= City.terrainAlt(terr, az)) why = 'behind the hills'
     else {
-      const b = city.blocker(lng, lat, alt, az, inside?.id)
+      const b = city.blocker(lng, lat, alt, az, inside?.id, z)
       if (b) why = `shadow of ${b.b.name || 'a building'}`
       else geo = true
     }
@@ -62,7 +64,7 @@ export function distM(lat1: number, lng1: number, lat2: number, lng2: number) {
   return 2 * R * Math.asin(Math.sqrt(a))
 }
 
-export interface Spot { id: string; name: string; lat: number; lng: number; kind?: string; near?: string; horizon?: Horizon }
+export interface Spot { id: string; name: string; lat: number; lng: number; kind?: string; near?: string; horizon?: Horizon; z?: number; floor?: number; facing?: string }
 export function rankSpots(city: City, spots: Spot[], lat: number, lng: number, dateStr: string, from: number, to: number,
   wx: Wx | null, maxWalk = 15, limit = 5) {
   const out = []
@@ -70,7 +72,7 @@ export function rankSpots(city: City, spots: Spot[], lat: number, lng: number, d
     if (city.buildingAt(sp.lng, sp.lat)) continue
     const walk = distM(lat, lng, sp.lat, sp.lng) * 1.3 / 75
     if (walk > maxWalk) continue
-    const s = timeline(city, sp.lat, sp.lng, dateStr, from, to - 10, 10, wx, sp.horizon ?? null)
+    const s = timeline(city, sp.lat, sp.lng, dateStr, from, to - 10, 10, wx, sp.horizon ?? null, sp.z ?? 0)
     const sunMin = s.filter(x => x.real).length * 10
     if (!sunMin) continue
     out.push({ ...sp, walk: Math.round(walk * 10) / 10, sunMin, windows: windows(s, 'real', 10), score: sunMin - 2 * walk })

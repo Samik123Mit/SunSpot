@@ -20,6 +20,12 @@ Need npm "comes with Node"
 $py = (Get-Command py -ErrorAction SilentlyContinue)
 if ($py) { $v = & py -3.12 --version 2>$null }
 if (-not $v) { Write-Host "Python 3.12 not found via 'py -3.12'. SAM may fail; install with: winget install Python.Python.3.12" -ForegroundColor Red }
+else {
+  # SAM needs python3.12 first on PATH for the python3.12 Lambda runtime
+  $p312 = & py -3.12 -c "import sys,os;print(os.path.dirname(sys.executable))"
+  $env:PATH = "$p312;$p312\Scripts;" + $env:PATH
+  Write-Host "Using Python 3.12 at $p312"
+}
 $who = aws sts get-caller-identity --output json | ConvertFrom-Json
 Write-Host "AWS account $($who.Account) as $($who.Arn)"
 

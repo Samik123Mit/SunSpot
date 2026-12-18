@@ -45,9 +45,65 @@ class City:
                                            cx, cy, r, f["geometry"]["coordinates"][0]))
         self.by_id = {b.id: b for b in self.buildings}
 
+        self.dem = None
+        self._hz_cache = {}
+
     @classmethod
     def load(cls, overrides=None):
-        return cls(json.load(open(os.path.join(DATA, "buildings.geojson"))), overrides)
+        c = cls(json.load(open(os.path.join(DATA, "buildings.geojson"))), overrides)
+        dem_path = os.path.join(DATA, "dem.json")
+        if os.path.exists(dem_path):
+            c.dem = json.load(open(dem_path))
+        return c
+
+    # ---------- terrain (DEM) ----------
+    def elevation(self, lon, lat):
+        d = self.dem
+        if not d:
+            return 0.0
+        fx = (lon - d["lon0"]) / d["step"]; fy = (lat - d["lat0"]) / d["step"]
+        if fx < 0 or fy < 0 or fx >= d["nx"] - 1 or fy >= d["ny"] - 1:
+            return None
+        i, j = int(fx), int(fy); u, v = fx - i, fy - j
+        e = d["elev"]; nx = d["nx"]
+        a, b, c, dd = e[j * nx + i], e[j * nx + i + 1], e[(j + 1) * nx + i], e[(j + 1) * nx + i + 1]
+        if None in (a, b, c, dd):
+            return None
+        return (a * (1 - u) + b * u) * (1 - v) + (c * (1 - u) + dd * u) * v
+
+    def terrain_horizon(self, lon, lat, z=0.0):
+        """72 obstacle-top altitudes (every 5 deg of azimuth) from the DEM, ignoring the first 300 m (buildings)."""
+        if not self.dem:
+            return None
+        key = (round(lon, 4), round(lat, 4), round(z))
+        if key in self._hz_cache:
+            return self._hz_cache[key]
+        e0 = self.elevation(lon, lat) or 0.0
+        eye = e0 + z + 1.5
+        out = []
+        for k in range(72):
+            az = math.radians(k * 5)
+            best, dist = 0.0, 300.0
+            while dist <= 9000:
+                lo = lon + dist * math.sin(az) / self.m_lon
+                la = lat + dist * math.cos(az) / M_LAT
+                e = self.elevation(lo, la)
+                if e is None:
+                    break
+                best = max(best, math.degrees(math.atan2(e - eye, dist)))
+                dist += 100 if dist < 2000 else 200
+            out.append(round(best, 2))
+        self._hz_cache[key] = out
+        return out
+
+    @staticmethod
+    def terrain_alt(profile, az):
+        if not profile:
+            return 0.0
+        f = (az % 360) / 5.0
+        i = int(f) % 72
+        u = f - int(f)
+        return profile[i] * (1 - u) + profile[(i + 1) % 72] * u
 
     def to_xy(self, lon, lat):
         return ((lon - self.lon0) * self.m_lon, (lat - self.lat0) * M_LAT)
@@ -88,7 +144,7 @@ class City:
                 best = t
         return best
 
-    def blocker(self, lon, lat, alt_deg, az_deg, skip_id=None):
+    def blocker(self, lon, lat, alt_deg, az_deg, skip_id=None, z=0.0):
         """Return (building, distance_m, ray_height_m) of the first building blocking the sun, or None."""
         if alt_deg <= 0:
             return ("horizon", 0.0, 0.0)
@@ -106,23 +162,25 @@ class City:
             perp = abs(dx * uy - dy * ux)
             if perp > b.r:
                 continue                       # ray misses bounding circle
-            if max(0.0, along - b.r) * tan_alt >= b.height:
+            if max(0.0, along - b.r) * tan_alt + z >= b.height:
                 continue                       # too far to reach above the ray
             t = self._first_hit(x, y, ux, uy, b.ring)
             if t is None:
                 continue
-            if t * tan_alt < b.height and (hit is None or t < hit[1]):
-                hit = (b, t, t * tan_alt)
+            if t * tan_alt + z < b.height and (hit is None or t < hit[1]):
+                hit = (b, t, t * tan_alt + z)
         return hit
 
-    def in_sun(self, lon, lat, alt_deg, az_deg, horizon=None):
-        """True if direct sun reaches the point (ignoring weather). horizon: fn(az)->min alt (deg)."""
+    def in_sun(self, lon, lat, alt_deg, az_deg, horizon=None, z=0.0, terrain=True):
+        """True if direct sun reaches the point at height z (ignoring weather). horizon: fn(az)->min alt (deg)."""
         if alt_deg <= 0:
             return False
         if horizon is not None and alt_deg <= horizon(az_deg):
             return False
+        if terrain and self.dem and alt_deg <= self.terrain_alt(self.terrain_horizon(lon, lat, z), az_deg):
+            return False
         inside = self.building_at(lon, lat)
-        return self.blocker(lon, lat, alt_deg, az_deg, skip_id=inside.id if inside else None) is None
+        return self.blocker(lon, lat, alt_deg, az_deg, skip_id=inside.id if inside else None, z=z) is None
 
     def shadow_polygons(self, alt_deg, az_deg):
         """Shadow of each building as lon/lat polygons (footprint swept along the shadow vector)."""

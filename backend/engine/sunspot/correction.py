@@ -29,11 +29,11 @@ def ray_crossings(city: City, lon, lat, az, skip_id=None):
     return hits
 
 
-def apply_report(city: City, lon, lat, when, observed: str):
+def apply_report(city: City, lon, lat, when, observed: str, z: float = 0.0):
     alt, az = sun_position(when, lat, lon)
     inside = city.building_at(lon, lat)
     skip = inside.id if inside else None
-    predicted_sun = alt > 0 and city.blocker(lon, lat, alt, az, skip_id=skip) is None
+    predicted_sun = city.in_sun(lon, lat, alt, az, z=z)
     obs_sun = observed == "sunny"
     res = {"sun_alt": round(alt, 1), "sun_az": round(az, 1), "predicted": "sunny" if predicted_sun else "shady",
            "observed": observed, "agree": predicted_sun == obs_sun, "change": None}
@@ -41,13 +41,16 @@ def apply_report(city: City, lon, lat, when, observed: str):
         return res
     tan_alt = math.tan(math.radians(alt))
     if obs_sun:
-        hit = city.blocker(lon, lat, alt, az, skip_id=skip)
+        hit = city.blocker(lon, lat, alt, az, skip_id=skip, z=z)
+        if hit is None:
+            res["change"] = {"type": "unmodelled", "note": "Model blamed the hills (terrain). Logged for review; terrain is not auto-edited."}
+            return res
         b, t = hit[0], hit[1]
-        target = max(3.0, b.height * 0.5, t * tan_alt - MARGIN)
+        target = max(3.0, b.height * 0.5, t * tan_alt + z - MARGIN)
     else:
         b = None
         for t, cand in ray_crossings(city, lon, lat, az, skip):
-            need = t * tan_alt + MARGIN
+            need = t * tan_alt + z + MARGIN
             if need <= cand.height * PLAUSIBLE_RAISE + 6:   # a believable height error, not a 3x jump
                 b, target = cand, min(120.0, need)
                 break

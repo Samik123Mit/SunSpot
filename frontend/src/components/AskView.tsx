@@ -9,12 +9,12 @@ interface Msg { role: 'user' | 'assistant'; text: string; reply?: AgentReply }
 const SUGGEST = [
   'Find me a sunny spot to study 2pm to 4pm within 10 min',
   'When does my balcony get sun tomorrow? Remind me',
-  'Can I dry clothes here today?',
+  'Which side of Lohit hostel is best to dry clothes today?',
   'Will fog block the sun tomorrow morning?',
 ]
 const TOOL_LABEL: Record<string, string> = {
   find_sunny_spots: 'Ranked open spots by sun minutes', get_sun_windows: 'Ray-cast sun windows', weather_outlook: 'Checked fog/cloud forecast',
-  schedule_sun_alert: 'Scheduled alert (EventBridge)', list_my_spots: 'Read your saved spots',
+  schedule_sun_alert: 'Scheduled alert (EventBridge)', compare_balconies: 'Compared every balcony (side × floor)', list_my_spots: 'Read your saved spots',
 }
 
 interface Props { state: AppState; onPlaces: (p: { name: string; lat: number; lng: number }[]) => void

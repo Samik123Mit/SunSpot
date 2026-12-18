@@ -19,6 +19,19 @@ export async function localAgent(msg: string, c: AgentCtx): Promise<AgentReply> 
   const nowM = minutesOfDayIST(new Date())
   const times = [...m.matchAll(/(\d{1,2})(?::(\d{2}))?\s*(am|pm)/g)].map(x => to24(x[1], x[2], x[3]))
   const walk = Number(m.match(/(\d+)\s*min/)?.[1] || 15)
+  const hostel = ['barak', 'brahmaputra', 'dhansiri', 'dibang', 'dihing', 'disang', 'gaurang', 'kameng', 'kapili', 'lohit', 'manas', 'siang', 'subansiri', 'umiam'].find(h => m.includes(h))
+  if (hostel && m.match(/clothes|dry|laundry|which side|balconies/)) {
+    const rows = c.spots.filter(s => s.kind === 'balcony' && s.near?.toLowerCase().startsWith(hostel)).map(s => {
+      const tl = timeline(c.city, s.lat, s.lng, date, 300, 1110, 5, c.wx, null, s.z ?? 0)
+      const w = windows(tl)
+      return { spot: s.name, sun_minutes: w.reduce((a, x) => a + x.minutes, 0), windows: w.map(x => `${x.start}-${x.end}`), drying_score: dryingScore(tl, c.wx, date).score, s }
+    }).sort((a, b) => b.sun_minutes - a.sun_minutes)
+    trace.push({ tool: 'compare_balconies', input: { hostel, date }, output: rows.map(({ s: _s, ...r }) => r) })
+    if (!rows.length) return done(`I don't have balcony data for ${hostel}.`)
+    const best = rows[0], worst = rows[rows.length - 1]
+    return done(`${cap(hostel)}: best for drying is ${best.spot} (${best.sun_minutes} min direct sun, score ${best.drying_score}/100). Worst: ${worst.spot} (${worst.sun_minutes} min). South-side balconies win in winter; north side barely sees the sun.`,
+      [best.s, worst.s].map(s => ({ name: s.name, lat: s.lat, lng: s.lng })))
+  }
   const mine = c.mySpots.find(s => m.includes(s.name.toLowerCase())) || (m.match(/balcony|room|terrace|window|my spot/) ? c.mySpots[0] : undefined)
 
   if (m.match(/weather|fog|cloud|uv/)) {
@@ -31,7 +44,7 @@ export async function localAgent(msg: string, c: AgentCtx): Promise<AgentReply> 
 
   if (mine || m.match(/balcony|room|terrace|clothes|dry|here|my location/)) {
     const p = mine || { name: 'your location', lat: c.lat, lng: c.lng, horizon: undefined } as any
-    const s = timeline(c.city, p.lat, p.lng, date, 300, 1110, 5, c.wx, p.horizon ?? null)
+    const s = timeline(c.city, p.lat, p.lng, date, 300, 1110, 5, c.wx, p.horizon ?? null, p.z ?? 0)
     const w = windows(s)
     const d = dryingScore(s, c.wx, date)
     trace.push({ tool: 'get_sun_windows', input: { place: p.name, date }, output: { sun_windows: w, drying: d } })
@@ -51,7 +64,7 @@ export async function localAgent(msg: string, c: AgentCtx): Promise<AgentReply> 
 
   const from = times[0] ?? Math.max(nowM, 540)
   const to = times[1] ?? from + 120
-  const res = rankSpots(c.city, [...c.spots, ...c.mySpots], c.lat, c.lng, date, from, to, c.wx, walk)
+  const res = rankSpots(c.city, [...c.spots.filter(s => s.kind === 'open'), ...c.mySpots], c.lat, c.lng, date, from, to, c.wx, walk)
   trace.push({ tool: 'find_sunny_spots', input: { start: fmtMin(from), end: fmtMin(to), max_walk_min: walk, date }, output: res.map(r => ({ name: r.name, walk_min: r.walk, sun_minutes: r.sunMin, windows: r.windows.map(w => `${w.start}-${w.end}`) })) })
   if (!res.length) return done(`No open spot within ${walk} min gets direct sun between ${fmtMin(from)} and ${fmtMin(to)}.`)
   return done(`Best sunny spots ${fmtMin(from)}-${fmtMin(to)}:\n` + res.slice(0, 3).map((r, i) =>

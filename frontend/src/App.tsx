@@ -25,6 +25,7 @@ export interface AppState {
 
 export default function App() {
   const [geo, setGeo] = useState<any>(null)
+  const [dem, setDem] = useState<any>(null)
   const [campus, setCampus] = useState<Campus | null>(null)
   const [spots, setSpots] = useState<Spot[]>([])
   const [overrides, setOverrides] = useState<Record<string, number>>(() => AWS_MODE ? {} : load('overrides', {}))
@@ -44,9 +45,10 @@ export default function App() {
   useEffect(() => {
     Promise.all([fetch('/data/buildings.geojson').then(r => r.json()), fetch('/data/campus.json').then(r => r.json()), fetch('/data/spots.json').then(r => r.json())])
       .then(([g, c, s]) => { setGeo(g); setCampus(c); setSpots(s) })
+    fetch('/data/dem.json').then(r => r.ok ? r.json() : null).then(setDem).catch(() => {})
   }, [])
 
-  const city = useMemo(() => geo ? new City(geo, overrides) : null, [geo, overrides])
+  const city = useMemo(() => geo ? new City(geo, overrides, dem) : null, [geo, overrides, dem])
   const cityVersion = useMemo(() => Object.values(overrides).reduce((a, b) => a + b, 0) + Object.keys(overrides).length, [overrides])
 
   // location: real GPS if on/near campus, else campus centre
@@ -105,13 +107,13 @@ export default function App() {
     return a
   }, [])
 
-  const report = useCallback(async (lat: number, lng: number, observed: 'sunny' | 'shady', kind = 'report', when = new Date()) => {
+  const report = useCallback(async (lat: number, lng: number, observed: 'sunny' | 'shady', kind = 'report', when = new Date(), z = 0) => {
     if (!city) return null
-    const clone = new City(geo, overrides)
-    let res: Correction = applyReport(clone, lng, lat, when, observed)
+    const clone = new City(geo, overrides, dem)
+    let res: Correction = applyReport(clone, lng, lat, when, observed, z)
     if (AWS_MODE) {
       try {
-        const r = await api.report({ lat, lng, time: when.toISOString(), observed, kind })
+        const r = await api.report({ lat, lng, time: when.toISOString(), observed, kind, z })
         const ch = r.change ? (r.change.type === 'height'
           ? { type: 'height' as const, buildingId: r.change.building_id, building: r.change.building, oldHeight: r.change.old_height, newHeight: r.change.new_height }
           : { type: 'unmodelled' as const, note: r.change.note }) : null
@@ -127,7 +129,7 @@ export default function App() {
       change: res.change?.type === 'height' ? `${res.change.building}: ${res.change.oldHeight} → ${res.change.newHeight} m` : res.change?.type === 'unmodelled' ? 'unmodelled obstacle' : undefined }
     setObs(x => [entry, ...x])
     return res
-  }, [city, geo, overrides])
+  }, [city, geo, overrides, dem])
 
   if (!city || !campus || !loc) return <div className="boot"><Logo /><p>Loading campus model…</p></div>
 

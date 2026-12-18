@@ -212,3 +212,6 @@ b.ok { color: var(--ok); }
   .scan-result { grid-template-columns: 1fr; justify-items: center; }
   .scan-result .sundial { max-width: 240px; }
 }
+.floor-row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; font-size: .78rem; font-weight: 700; color: var(--muted); }
+.floor-row button { border: 1px solid var(--line); background: #FFFCF5; border-radius: 99px; padding: 4px 10px; font-size: .76rem; font-weight: 600; color: var(--ink); }
+.floor-row button.on { background: var(--ink); color: var(--sun3); border-color: var(--ink); }

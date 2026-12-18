@@ -7,12 +7,16 @@ export interface Building {
   ring: [number, number][]; lonlat: LngLat[]; cx: number; cy: number; r: number
 }
 export type Horizon = [number, number][] // [azimuth, altitude] obstacle tops
+export interface Dem { lat0: number; lon0: number; step: number; nx: number; ny: number; elev: (number | null)[] }
 const M_LAT = 110540
 
 export class City {
   buildings: Building[] = []
   lat0: number; lon0: number; mLon: number
-  constructor(geojson: any, overrides: Record<string, number> = {}) {
+  dem: Dem | null = null
+  private hzCache = new Map<string, number[]>()
+  constructor(geojson: any, overrides: Record<string, number> = {}, dem: Dem | null = null) {
+    this.dem = dem
     const feats = geojson.features as any[]
     const all = feats.flatMap(f => f.geometry.coordinates[0] as LngLat[])
     const lats = all.map(c => c[1]); const lons = all.map(c => c[0])
@@ -29,6 +33,43 @@ export class City {
       this.buildings.push({ id: p.id, name: p.name || '', type: p.type, height: overrides[p.id] ?? p.height, baseHeight: p.height,
         heightSource: p.height_source, ring, lonlat, cx, cy, r })
     }
+  }
+  elevation(lon: number, lat: number): number | null {
+    const d = this.dem
+    if (!d) return 0
+    const fx = (lon - d.lon0) / d.step, fy = (lat - d.lat0) / d.step
+    if (fx < 0 || fy < 0 || fx >= d.nx - 1 || fy >= d.ny - 1) return null
+    const i = Math.floor(fx), j = Math.floor(fy), u = fx - i, v = fy - j, e = d.elev, nx = d.nx
+    const a = e[j * nx + i], b = e[j * nx + i + 1], c = e[(j + 1) * nx + i], dd = e[(j + 1) * nx + i + 1]
+    if (a == null || b == null || c == null || dd == null) return null
+    return (a * (1 - u) + b * u) * (1 - v) + (c * (1 - u) + dd * u) * v
+  }
+  /** 72 obstacle-top altitudes (every 5 deg) from the DEM, ignoring the first 300 m (buildings handle that) */
+  terrainHorizon(lon: number, lat: number, z = 0): number[] | null {
+    if (!this.dem) return null
+    const key = `${lon.toFixed(4)},${lat.toFixed(4)},${Math.round(z)}`
+    const hit = this.hzCache.get(key)
+    if (hit) return hit
+    const eye = (this.elevation(lon, lat) ?? 0) + z + 1.5
+    const out: number[] = []
+    for (let k = 0; k < 72; k++) {
+      const az = k * 5 * Math.PI / 180
+      let best = 0, dist = 300
+      while (dist <= 9000) {
+        const e = this.elevation(lon + dist * Math.sin(az) / this.mLon, lat + dist * Math.cos(az) / M_LAT)
+        if (e == null) break
+        best = Math.max(best, Math.atan2(e - eye, dist) * 180 / Math.PI)
+        dist += dist < 2000 ? 100 : 200
+      }
+      out.push(Math.round(best * 100) / 100)
+    }
+    this.hzCache.set(key, out)
+    return out
+  }
+  static terrainAlt(p: number[] | null, az: number) {
+    if (!p) return 0
+    const f = (((az % 360) + 360) % 360) / 5, i = Math.floor(f) % 72, u = f - Math.floor(f)
+    return p[i] * (1 - u) + p[(i + 1) % 72] * u
   }
   toXY(lon: number, lat: number): [number, number] { return [(lon - this.lon0) * this.mLon, (lat - this.lat0) * M_LAT] }
   toLonLat(x: number, y: number): LngLat { return [this.lon0 + x / this.mLon, this.lat0 + y / M_LAT] }
@@ -61,7 +102,7 @@ export class City {
     return best
   }
   /** first building blocking the sun from this point, if any */
-  blocker(lon: number, lat: number, alt: number, az: number, skipId?: string): { b: Building; t: number } | null {
+  blocker(lon: number, lat: number, alt: number, az: number, skipId?: string, z = 0): { b: Building; t: number } | null {
     const [x, y] = this.toXY(lon, lat)
     const ux = Math.sin(az * Math.PI / 180), uy = Math.cos(az * Math.PI / 180)
     const tanAlt = Math.tan(alt * Math.PI / 180)
@@ -72,17 +113,18 @@ export class City {
       const along = dx * ux + dy * uy
       if (along < -b.r) continue
       if (Math.abs(dx * uy - dy * ux) > b.r) continue
-      if (Math.max(0, along - b.r) * tanAlt >= b.height) continue
+      if (Math.max(0, along - b.r) * tanAlt + z >= b.height) continue
       const t = City.firstHit(x, y, ux, uy, b.ring)
-      if (t < Infinity && t * tanAlt < b.height && (!hit || t < hit.t)) hit = { b, t }
+      if (t < Infinity && t * tanAlt + z < b.height && (!hit || t < hit.t)) hit = { b, t }
     }
     return hit
   }
-  inSun(lon: number, lat: number, alt: number, az: number, horizon?: Horizon | null) {
+  inSun(lon: number, lat: number, alt: number, az: number, horizon?: Horizon | null, z = 0, terrain = true) {
     if (alt <= 0) return false
     if (horizon && horizon.length && alt <= horizonAlt(horizon, az)) return false
+    if (terrain && this.dem && alt <= City.terrainAlt(this.terrainHorizon(lon, lat, z), az)) return false
     const inside = this.buildingAt(lon, lat)
-    return this.blocker(lon, lat, alt, az, inside?.id) === null
+    return this.blocker(lon, lat, alt, az, inside?.id, z) === null
   }
   /** shadow geometry in local metres: per-building translated footprint + edge sweep quads */
   shadowShapes(alt: number, az: number) {
@@ -126,24 +168,25 @@ export interface Correction {
   predicted: 'sunny' | 'shady'; observed: 'sunny' | 'shady'; agree: boolean; alt: number; az: number
   change: null | { type: 'height'; buildingId: string; building: string; oldHeight: number; newHeight: number } | { type: 'unmodelled'; note: string }
 }
-export function applyReport(city: City, lon: number, lat: number, when: Date, observed: 'sunny' | 'shady'): Correction {
+export function applyReport(city: City, lon: number, lat: number, when: Date, observed: 'sunny' | 'shady', z = 0): Correction {
   const { alt, az } = sunPosition(when, lat, lon)
   const inside = city.buildingAt(lon, lat)
-  const predSun = alt > 0 && city.blocker(lon, lat, alt, az, inside?.id) === null
+  const predSun = city.inSun(lon, lat, alt, az, null, z)
   const res: Correction = { predicted: predSun ? 'sunny' : 'shady', observed, agree: predSun === (observed === 'sunny'), alt, az, change: null }
   if (res.agree || alt <= 0) return res
   const tanAlt = Math.tan(alt * Math.PI / 180)
   let b: Building | undefined, target = 0
   if (observed === 'sunny') {
-    const hit = city.blocker(lon, lat, alt, az, inside?.id)!
-    b = hit.b; target = Math.max(3, b.height * 0.5, hit.t * tanAlt - 1)
+    const hit = city.blocker(lon, lat, alt, az, inside?.id, z)
+    if (!hit) { res.change = { type: 'unmodelled', note: 'Model blamed the hills (terrain). Logged for review; terrain is not auto-edited.' }; return res }
+    b = hit.b; target = Math.max(3, b.height * 0.5, hit.t * tanAlt + z - 1)
   } else {
     const [x, y] = city.toXY(lon, lat)
     const ux = Math.sin(az * Math.PI / 180), uy = Math.cos(az * Math.PI / 180)
     const crossings = city.buildings.filter(c => c.id !== inside?.id)
       .map(c => ({ c, t: City.firstHit(x, y, ux, uy, c.ring) })).filter(h => h.t < 600).sort((p, q) => p.t - q.t)
     for (const { c, t } of crossings) {
-      const need = t * tanAlt + 1
+      const need = t * tanAlt + z + 1
       if (need <= c.height * 1.8 + 6) { b = c; target = Math.min(120, need); break }
     }
     if (!b) {

@@ -7,7 +7,7 @@ import { DayRibbon, Icon } from './ui'
 
 interface Props {
   state: AppState; picked: { lat: number; lng: number } | null; onClose: () => void
-  report: (lat: number, lng: number, o: 'sunny' | 'shady', kind?: string, when?: Date) => Promise<Correction | null>
+  report: (lat: number, lng: number, o: 'sunny' | 'shady', kind?: string, when?: Date, z?: number) => Promise<Correction | null>
   scheduleAlert: (atMin: number, d: string, title: string, body: string, lat: number, lng: number) => Promise<any>
   notify: (t: string, tone?: 'sun' | 'info') => void; onSave: (s: Spot) => void; onAsk: () => void
 }
@@ -18,7 +18,9 @@ export default function PointSheet({ state, picked, onClose, report, scheduleAle
   const [result, setResult] = useState<Correction | null>(null)
   const [busy, setBusy] = useState(false)
   const [name, setName] = useState('')
+  const [floor, setFloor] = useState(0)
   const inside = city.buildingAt(p.lng, p.lat)
+  const z = inside ? inside.height + 1 : floor * 3.3 + 1.2 * (floor > 0 ? 1 : 0)
   const near = useMemo(() => {
     let best: { n: string; d: number } | null = null
     for (const b of city.buildings) if (b.name) {
@@ -28,7 +30,7 @@ export default function PointSheet({ state, picked, onClose, report, scheduleAle
     return best
   }, [city, p.lat, p.lng])
 
-  const samples = useMemo(() => timeline(city, p.lat, p.lng, date, 300, 1110, 5, wx), [city, p.lat, p.lng, date, wx, state.cityVersion])
+  const samples = useMemo(() => timeline(city, p.lat, p.lng, date, 300, 1110, 5, wx, null, z), [city, p.lat, p.lng, date, wx, state.cityVersion, z])
   const win = windows(samples), geo = windows(samples, 'geo')
   const total = win.reduce((a, w) => a + w.minutes, 0), geoTotal = geo.reduce((a, w) => a + w.minutes, 0)
   const lost = lostBy(samples).slice(0, 3)
@@ -41,7 +43,7 @@ export default function PointSheet({ state, picked, onClose, report, scheduleAle
 
   const doReport = async (o: 'sunny' | 'shady') => {
     setBusy(true)
-    const r = await report(p.lat, p.lng, o, 'report', atMinute(date, minute))
+    const r = await report(p.lat, p.lng, o, 'report', atMinute(date, minute), z)
     setResult(r); setBusy(false)
   }
 
@@ -55,6 +57,8 @@ export default function PointSheet({ state, picked, onClose, report, scheduleAle
         {picked && <button className="icon-btn" onClick={onClose} aria-label="Close"><Icon name="close" /></button>}
       </div>
 
+      {!inside && <div className="floor-row"><span>Height</span>{['Ground', 'Floor 1', 'Floor 2', 'Floor 3'].map((l, i) =>
+        <button key={l} className={floor === i ? 'on' : ''} onClick={() => setFloor(i)}>{l}</button>)}</div>}
       <div className="stat-row">
         <div className="stat big"><b>{Math.floor(total / 60)}h {total % 60}m</b><span>direct sun {isToday ? 'today' : date}</span></div>
         <div className={`stat badge ${cur?.real ? 'b-sun' : 'b-shade'}`}><b>{cur?.real ? '☀ Sun' : '☁ Shade'}</b><span>at {fmtMin(minute)}{cur?.why && !cur.real ? `, ${cur.why}` : ''}</span></div>
@@ -94,7 +98,7 @@ export default function PointSheet({ state, picked, onClose, report, scheduleAle
         </div>
         <div className="save-row">
           <input placeholder="Name this spot (e.g. My balcony)" value={name} onChange={e => setName(e.target.value)} />
-          <button className="btn" disabled={!name.trim()} onClick={() => { onSave({ id: 's' + Date.now(), name: name.trim(), lat: p.lat, lng: p.lng }); setName('') }}><Icon name="save" /></button>
+          <button className="btn" disabled={!name.trim()} onClick={() => { onSave({ id: 's' + Date.now(), name: name.trim(), lat: p.lat, lng: p.lng, z, floor }); setName('') }}><Icon name="save" /></button>
         </div>
       </div>
     </div>

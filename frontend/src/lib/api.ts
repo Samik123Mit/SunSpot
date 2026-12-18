@@ -23,7 +23,7 @@ async function call<T>(path: string, init?: RequestInit, timeoutMs = 28000): Pro
 export const api = {
   overrides: () => call<{ overrides: Record<string, number> }>('/buildings'),
   resetHeights: () => call<{ reset: number }>('/buildings/reset', { method: 'POST', body: '{}' }),
-  report: (b: { lat: number; lng: number; time: string; observed: 'sunny' | 'shady'; kind?: string }) =>
+  report: (b: { lat: number; lng: number; time: string; observed: 'sunny' | 'shady'; kind?: string; z?: number }) =>
     call<any>('/reports', { method: 'POST', body: JSON.stringify({ ...b, deviceId }) }),
   agent: (message: string, lat: number, lng: number, history: { role: string; text: string }[]) =>
     call<AgentReply>('/agent', { method: 'POST', body: JSON.stringify({ message, lat, lng, deviceId, history }) }, 29500),

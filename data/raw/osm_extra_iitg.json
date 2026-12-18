@@ -1,0 +1,17 @@
+{"source": "OpenStreetMap contributors (ODbL), Overpass named features, fetched 2026-12-18. Hostel polygons below are OSM landuse=residential outlines used as approximate footprints.",
+ "buildings": [
+  {"id": "w912248050", "osm_id": 912248050, "name": "Dhansiri Hostel", "type": "dormitory",
+   "ring": [[91.697794,26.194565],[91.698551,26.194667],[91.698572,26.1943],[91.698838,26.194329],[91.69889,26.193893],[91.69825,26.193836],[91.698221,26.194114],[91.69813,26.194095],[91.698177,26.193875],[91.697896,26.193844],[91.697794,26.194565]]},
+  {"id": "w1236294853", "osm_id": 1236294853, "name": "Married Scholars Hostel", "type": "residential",
+   "ring": [[91.697921,26.195693],[91.698107,26.194651],[91.698584,26.194702],[91.698613,26.194368],[91.698856,26.1944],[91.698612,26.195686],[91.698419,26.195664],[91.698414,26.19576],[91.697921,26.195693]]}
+ ],
+ "places": [
+  {"id": "p-lake1", "name": "IITG lake, north bank", "lat": 26.19148, "lng": 91.69495, "kind": "open", "near": "IITG lake"},
+  {"id": "p-lake2", "name": "Lake opposite guest house, north bank", "lat": 26.19595, "lng": 91.69720, "kind": "open", "near": "Lake opposite guest house"},
+  {"id": "p-athletics", "name": "Athletics ground", "lat": 26.19302, "lng": 91.69797, "kind": "open", "near": "Athletics ground"},
+  {"id": "p-cricket", "name": "Cricket ground", "lat": 26.19502, "lng": 91.70222, "kind": "open", "near": "Cricket ground"},
+  {"id": "p-childpark", "name": "Children's Park", "lat": 26.19862, "lng": 91.69497, "kind": "open", "near": "Children's Park"},
+  {"id": "p-foodstalls", "name": "Food stalls place", "lat": 26.19016, "lng": 91.69379, "kind": "open", "near": "Food stalls place"},
+  {"id": "p-basketball", "name": "Basketball court", "lat": 26.19192, "lng": 91.69802, "kind": "open", "near": "Basketball court"},
+  {"id": "p-birthday", "name": "Birthday celebration place", "lat": 26.18939, "lng": 91.69474, "kind": "open", "near": "Tapri"}
+ ]}

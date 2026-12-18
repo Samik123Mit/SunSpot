@@ -25,6 +25,7 @@ Rules:
 - Prefer concrete answers: place, time window, walking minutes. Keep replies under 90 words, plain text, short lines.
 - 'Sun windows' already account for building shadows, any saved horizon scan, and fog/cloud forecast (direct sun = DNI >= 120 W/m2).
 - If the user wants a reminder/notification, call schedule_sun_alert ~10 minutes before the window starts.
+- Campus buildings are ground + 3 floors; terrain (surrounding hills) is included from elevation data.
 - Health: you may say sunlight and UVB support vitamin D synthesis in general, but never diagnose, dose, or promise outcomes. Mention sun protection when UV is high.
 - If data is missing or a spot was never scanned, say so and suggest using Scan or reporting sunny/shady."""
 
@@ -35,7 +36,7 @@ def build_agent(ctx: T.Ctx):
         """Direct-sun time windows for a place on a date.
 
         Args:
-            place: 'me' for the user's location, a saved spot name (e.g. 'my balcony') or a campus place/hostel name.
+            place: 'me', a saved spot name (e.g. 'my balcony'), a hostel balcony like 'Lohit balcony south side floor 2', or a campus place.
             date: 'today', 'tomorrow' or YYYY-MM-DD.
         """
         return T.get_sun_windows(ctx, place, date)
@@ -62,6 +63,17 @@ def build_agent(ctx: T.Ctx):
         return T.weather_outlook(ctx, date)
 
     @tool
+    def compare_balconies(hostel: str, date: str = "today") -> list:
+        """Direct-sun minutes, windows and drying score for every balcony (south/north side, floors 1-3) of a hostel.
+        Use for clothes-drying or 'which side of my hostel gets sun' questions.
+
+        Args:
+            hostel: hostel name, e.g. 'Lohit'.
+            date: 'today', 'tomorrow' or YYYY-MM-DD.
+        """
+        return T.compare_balconies(ctx, hostel, date)
+
+    @tool
     def list_my_spots() -> list:
         """The user's saved spots (e.g. balcony, room window) including whether a horizon scan exists."""
         return T.list_my_spots(ctx)
@@ -81,7 +93,7 @@ def build_agent(ctx: T.Ctx):
 
     model = BedrockModel(model_id=MODEL_ID, region_name=MODEL_REGION, temperature=0.2, max_tokens=700)
     return Agent(model=model, system_prompt=SYSTEM, callback_handler=None,
-                 tools=[get_sun_windows, find_sunny_spots, weather_outlook, list_my_spots, schedule_sun_alert])
+                 tools=[get_sun_windows, find_sunny_spots, weather_outlook, compare_balconies, list_my_spots, schedule_sun_alert])
 
 
 def _resp(code, body):

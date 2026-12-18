@@ -20,20 +20,27 @@ def _fmt(t):
     return t.astimezone(TZ).strftime("%H:%M")
 
 
-def timeline(city: City, lat, lng, start, end, weather: Weather | None = None, horizon=None, step=5):
-    """List of (t, geometric_sun, real_sun, reason) samples between start and end."""
+def timeline(city: City, lat, lng, start, end, weather: Weather | None = None, horizon=None, step=5, z=0.0):
+    """List of (t, geometric_sun, real_sun, reason) samples between start and end. z = observer height (m)."""
     hz = horizon_fn(horizon) if horizon else None
+    terr = city.terrain_horizon(lng, lat, z) if city.dem else None
+    inside = city.building_at(lng, lat)
     out, t = [], start
     while t <= end:
         alt, az = sun_position(t, lat, lng)
-        geo = city.in_sun(lng, lat, alt, az, hz) if alt > 0 else False
+        geo = city.in_sun(lng, lat, alt, az, hz, z) if alt > 0 else False
         real = geo and (weather.sunny(t) if weather else True)
         why = None
         if alt <= 0:
             why = "night"
         elif not geo:
-            b = None if hz and alt <= hz(az) else city.blocker(lng, lat, alt, az)
-            why = f"shadow of {b[0].name or 'a building'}" if b and b[0] != "horizon" else "obstacle on horizon"
+            if hz and alt <= hz(az):
+                why = "obstacle on your horizon"
+            elif terr and alt <= City.terrain_alt(terr, az):
+                why = "behind the hills"
+            else:
+                b = city.blocker(lng, lat, alt, az, skip_id=inside.id if inside else None, z=z)
+                why = f"shadow of {b[0].name or 'a building'}" if b else "obstacle"
         elif not real:
             why = weather.reason(t)
         out.append((t, geo, real, why))
@@ -54,9 +61,9 @@ def windows(samples, key=2, step=5):
             for a, b in res]
 
 
-def sun_report(city, lat, lng, date_str=None, weather=None, horizon=None):
+def sun_report(city, lat, lng, date_str=None, weather=None, horizon=None, z=0.0):
     day = local_day(date_str)
-    s = timeline(city, lat, lng, day + timedelta(hours=5), day + timedelta(hours=18, minutes=30), weather, horizon)
+    s = timeline(city, lat, lng, day + timedelta(hours=5), day + timedelta(hours=18, minutes=30), weather, horizon, z=z)
     geo = windows(s, 1); real = windows(s, 2)
     blocked = {}
     for t, g, r, why in s:
@@ -104,12 +111,12 @@ def rank_spots(city, spots, lat, lng, start, end, weather=None, max_walk_min=15,
         walk = haversine_m(lat, lng, sp["lat"], sp["lng"]) * 1.3 / WALK_M_PER_MIN
         if walk > max_walk_min:
             continue
-        s = timeline(city, sp["lat"], sp["lng"], start, end - timedelta(minutes=10), weather, sp.get("horizon"), step=10)
+        s = timeline(city, sp["lat"], sp["lng"], start, end - timedelta(minutes=10), weather, sp.get("horizon"), step=10, z=float(sp.get("z", 0)))
         sun_min = sum(10 for x in s if x[2])
         if sun_min == 0:
             continue
         w = windows(s, 2, step=10)
-        out.append({**{k: sp[k] for k in ("id", "name", "lat", "lng")}, "walk_min": round(walk, 1),
+        out.append({**{k: sp[k] for k in ("id", "name", "lat", "lng")}, "type": sp.get("kind", ""), "walk_min": round(walk, 1),
                     "sun_minutes": sun_min, "windows": w,
                     "score": round(sun_min - 2 * walk, 1)})
     out.sort(key=lambda r: -r["score"])

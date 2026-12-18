@@ -37,22 +37,28 @@ def _date(ctx, date):
 
 
 def _resolve(ctx, place):
-    """Map 'me' / saved spot name / campus spot name to (name, lat, lng, horizon)."""
+    """Map 'me' / saved spot / hostel balcony / campus place to (name, lat, lng, horizon, z)."""
     if not place or place.lower() in ("me", "here", "my location", "current location"):
-        return "your location", ctx.lat, ctx.lng, None
+        return "your location", ctx.lat, ctx.lng, None, 0.0
     p = place.lower()
     for s in store.list_spots(ctx.device):
         if p in s.get("name", "").lower() or s.get("name", "").lower() in p:
-            return s["name"], float(s["lat"]), float(s["lng"]), s.get("horizon")
+            return s["name"], float(s["lat"]), float(s["lng"]), s.get("horizon"), float(s.get("z", 0))
+    if "balcony" in p:
+        side = "north" if "north" in p else "south"
+        fl = next((n for n in ("1", "2", "3") if f"floor {n}" in p or f"{n}st" in p or f"{n}nd" in p or f"{n}rd" in p), "2")
+        for s in CAMPUS_SPOTS:
+            if s.get("kind") == "balcony" and s["near"].lower().replace(" hostel", "") in p and f"{side} side, floor {fl}" in s["name"]:
+                return s["name"], s["lat"], s["lng"], None, s["z"]
     for s in CAMPUS_SPOTS:
         if p in s["name"].lower() or s["near"].lower() in p:
-            return s["name"], s["lat"], s["lng"], None
-    return "your location", ctx.lat, ctx.lng, None
+            return s["name"], s["lat"], s["lng"], None, float(s.get("z", 0))
+    return "your location", ctx.lat, ctx.lng, None, 0.0
 
 
 def get_sun_windows(ctx, place="me", date="today"):
-    name, lat, lng, hz = _resolve(ctx, place)
-    rep = sun_report(ctx.city, lat, lng, _date(ctx, date), ctx.weather(), hz)
+    name, lat, lng, hz, z = _resolve(ctx, place)
+    rep = sun_report(ctx.city, lat, lng, _date(ctx, date), ctx.weather(), hz, z)
     rep["place"] = name
     ctx.places.append({"name": name, "lat": lat, "lng": lng})
     slim = {k: rep[k] for k in ("place", "date", "sun_windows", "sun_minutes", "geometric_windows",
@@ -68,7 +74,7 @@ def find_sunny_spots(ctx, start_time="", end_time="", max_walk_min=15, date="tod
         return day + timedelta(hours=int(m.group(1)), minutes=int(m.group(2))) if m else default
     start = hm(start_time, max(ctx.now, day + timedelta(hours=9)) if day.date() == ctx.now.date() else day + timedelta(hours=10))
     end = hm(end_time, start + timedelta(hours=2))
-    spots = CAMPUS_SPOTS + [s for s in store.list_spots(ctx.device)]
+    spots = [s for s in CAMPUS_SPOTS if s.get("kind") == "open"] + list(store.list_spots(ctx.device))
     res = rank_spots(ctx.city, spots, ctx.lat, ctx.lng, start, end, ctx.weather(), float(max_walk_min))
     ctx.places += [{"name": r["name"], "lat": r["lat"], "lng": r["lng"]} for r in res]
     return ctx.log("find_sunny_spots", {"start": start.strftime("%H:%M"), "end": end.strftime("%H:%M"),
@@ -87,6 +93,21 @@ def weather_outlook(ctx, date="today"):
     return ctx.log("weather_outlook", {"date": date}, {"date": d, "hours": hours, "available": bool(hours)})
 
 
+def compare_balconies(ctx, hostel, date="today"):
+    """Direct-sun minutes for each balcony side and floor of a hostel (for clothes drying)."""
+    d = _date(ctx, date)
+    w = ctx.weather()
+    rows = []
+    for s in CAMPUS_SPOTS:
+        if s.get("kind") == "balcony" and hostel.lower().replace(" hostel", "") in s["near"].lower():
+            rep = sun_report(ctx.city, s["lat"], s["lng"], d, w, None, s["z"])
+            rows.append({"spot": s["name"], "facing": s["facing"], "floor": s["floor"], "sun_minutes": rep["sun_minutes"],
+                         "windows": [f"{x['start']}-{x['end']}" for x in rep["sun_windows"]], "drying_score": rep["drying"]["score"]})
+            ctx.places.append({"name": s["name"], "lat": s["lat"], "lng": s["lng"]})
+    rows.sort(key=lambda r: -r["sun_minutes"])
+    return ctx.log("compare_balconies", {"hostel": hostel, "date": date}, rows or {"error": f"no hostel named {hostel}"})
+
+
 def list_my_spots(ctx):
     res = [{"name": s["name"], "lat": s["lat"], "lng": s["lng"], "has_horizon_scan": bool(s.get("horizon"))}
            for s in store.list_spots(ctx.device)]
@@ -94,7 +115,7 @@ def list_my_spots(ctx):
 
 
 def schedule_sun_alert(ctx, at_time, title, body, place="me", date="today"):
-    name, lat, lng, _ = _resolve(ctx, place)
+    name, lat, lng, _, _ = _resolve(ctx, place)
     m = re.match(r"(\d{1,2}):(\d{2})", at_time)
     if not m:
         return ctx.log("schedule_sun_alert", {"at_time": at_time}, {"error": "time must be HH:MM"})
@@ -116,8 +137,18 @@ def fallback_answer(ctx, message):
         h = int(h) % 12 + (12 if ap == "pm" else 0)
         return f"{h:02d}:{mi or '00'}"
     walk = re.search(r"(\d+)\s*min", m)
+    hostel = next((h for h in ("barak", "brahmaputra", "dhansiri", "dibang", "dihing", "disang", "gaurang", "kameng", "kapili",
+                               "lohit", "manas", "siang", "subansiri", "umiam") if h in m), None)
+    if hostel and any(w in m for w in ("clothes", "dry", "laundry", "which side", "balconies")):
+        rows = compare_balconies(ctx, hostel, date)
+        if isinstance(rows, dict):
+            return rows["error"]
+        best = rows[0]
+        worst = rows[-1]
+        return (f"{hostel.capitalize()}: best for drying is {best['spot']} ({best['sun_minutes']} min sun, score {best['drying_score']}). "
+                f"Worst: {worst['spot']} ({worst['sun_minutes']} min).")
     if any(w in m for w in ("balcony", "room", "terrace", "rooftop", "my spot", "clothes", "dry")):
-        place = "balcony" if "balcony" in m else "me"
+        place = m if "balcony" in m else "me"
         r = get_sun_windows(ctx, place, date)
         w = r["sun_windows"]
         txt = (f"{r['place'].capitalize()} gets direct sun {date}: " + ", ".join(f"{x['start']}-{x['end']}" for x in w)
