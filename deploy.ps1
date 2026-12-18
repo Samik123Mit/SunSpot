@@ -4,14 +4,23 @@
 param(
   [string]$Email = "",
   [string]$Stack = "sunspot",
-  [string]$Region = "us-east-1",
-  [string]$ModelId = "us.amazon.nova-pro-v1:0",
+  [string]$Region = "",
+  [string]$ModelId = "",
   [string]$AppName = "SunSpot"
 )
 $ErrorActionPreference = "Stop"
 function Step($m) { Write-Host "`n==> $m" -ForegroundColor Yellow }
 function Need($cmd, $hint) { if (-not (Get-Command $cmd -ErrorAction SilentlyContinue)) { throw "$cmd not found. Install: $hint" } }
 
+if (-not $Region) { $Region = (aws configure get region) }
+if (-not $Region) { throw "No region. Find your project's home region at settings.aws.com > Projects > your project > Additional info, then run: aws configure set region <region>" }
+if (-not $ModelId) {
+  if ($Region -like "us-*") { $ModelId = "us.amazon.nova-pro-v1:0" }
+  elseif ($Region -like "eu-*") { $ModelId = "eu.amazon.nova-pro-v1:0" }
+  elseif ($Region -like "ap-*") { $ModelId = "apac.amazon.nova-pro-v1:0" }
+  else { $ModelId = "global.amazon.nova-2-lite-v1:0" }
+}
+Write-Host "Region: $Region   Bedrock model: $ModelId"
 Step "Checking tools"
 Need aws "winget install Amazon.AWSCLI"
 Need sam "winget install Amazon.SAM-CLI"
@@ -28,6 +37,8 @@ else {
 }
 $who = aws sts get-caller-identity --output json | ConvertFrom-Json
 Write-Host "AWS account $($who.Account) as $($who.Arn)"
+aws lambda list-functions --max-items 1 --region $Region --output json 2>&1 | Out-Null
+if ($LASTEXITCODE -ne 0) { throw "Lambda is blocked in $Region (service control policy). Use your project's home region: settings.aws.com > Projects > your project > Additional info > Region, then: aws configure set region <that-region>" }
 
 Step "Building backend (SAM)"
 Push-Location backend
