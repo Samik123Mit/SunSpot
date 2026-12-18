@@ -77,7 +77,17 @@ export async function localAgent(msg: string, c: AgentCtx): Promise<AgentReply> 
 
   const from = times[0] ?? Math.max(nowM, 540)
   const to = times[1] ?? from + 120
-  const res = rankSpots(c.city, [...c.spots.filter(s => s.kind === 'open'), ...c.mySpots], c.lat, c.lng, date, from, to, c.wx, walk)
+  let pool: Spot[] = [...c.spots.filter(s => s.kind === 'open'), ...c.mySpots]
+  if (pool.length < 4) {
+    // no named parks here: probe open ground around you in 8 directions
+    const dirs = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west']
+    for (const d of [60, 140, 260]) dirs.forEach((nm, i) => {
+      const a = i * Math.PI / 4
+      const lat = c.lat + d * Math.cos(a) / 110540, lng = c.lng + d * Math.sin(a) / (111320 * Math.cos(c.lat * Math.PI / 180))
+      if (!c.city.buildingAt(lng, lat)) pool.push({ id: `probe-${d}-${i}`, name: `Open ground ~${d} m ${nm} of you`, lat, lng, kind: 'open' })
+    })
+  }
+  const res = rankSpots(c.city, pool, c.lat, c.lng, date, from, to, c.wx, walk)
   trace.push({ tool: 'find_sunny_spots', input: { start: fmtMin(from), end: fmtMin(to), max_walk_min: walk, date }, output: res.map(r => ({ name: r.name, walk_min: r.walk, sun_minutes: r.sunMin, windows: r.windows.map(w => `${w.start}-${w.end}`) })) })
   if (!res.length) return done(`No open spot within ${walk} min gets direct sun between ${fmtMin(from)} and ${fmtMin(to)}.`)
   return done(`Best sunny spots ${fmtMin(from)}-${fmtMin(to)}:\n` + res.slice(0, 3).map((r, i) =>

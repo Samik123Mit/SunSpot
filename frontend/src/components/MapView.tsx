@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { Map as MLMap, NavigationControl, LngLatBounds, setWorkerUrl, type CanvasSource } from 'maplibre-gl'
 import mlWorkerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url'
+import { addProtocol } from 'maplibre-gl'
+import { Protocol } from 'pmtiles'
 import 'maplibre-gl/dist/maplibre-gl.css'
 import type { AppState } from '../App'
 import { sunPosition, atMinute } from '../engine/solar'
@@ -10,6 +12,10 @@ import { api, AWS_MODE } from '../lib/api'
 import { Icon } from './ui'
 
 setWorkerUrl(mlWorkerUrl)
+// Overture Maps buildings (OSM + Microsoft + Google Open Buildings + Esri), served as PMTiles from the AWS Open Data registry
+const pmtilesProtocol = new Protocol()
+addProtocol('pmtiles', pmtilesProtocol.tile)
+export const OVERTURE_BUILDINGS = 'https://overturemaps-extras-us-west-2.s3.us-west-2.amazonaws.com/tiles/2026-12-16.0/buildings.pmtiles'
 
 const STYLE = 'https://tiles.openfreemap.org/styles/positron'
 const RASTER_STYLE: any = {
@@ -19,7 +25,7 @@ const RASTER_STYLE: any = {
 }
 const PAD_M = 380
 
-export interface ViewData { geojson: any; spots: { id: string; name: string; lat: number; lng: number; kind: string; near: string }[]; center: [number, number]; bbox: [number, number, number, number]; zoom: number }
+export interface ViewData { source?: string; geojson: any; spots: { id: string; name: string; lat: number; lng: number; kind: string; near: string }[]; center: [number, number]; bbox: [number, number, number, number]; zoom: number }
 interface Props { state: AppState; picked: { lat: number; lng: number } | null; onPick: (p: { lat: number; lng: number }) => void
   highlights: { name: string; lat: number; lng: number }[]; flash: string | null
   flyTarget: { lat: number; lng: number; zoom?: number; n: number } | null; onView: (v: ViewData) => void; onLocate: () => void }
@@ -30,7 +36,11 @@ function viewBuildings(m: MLMap): ViewData | null {
   const padLng = (b.getEast() - b.getWest()) * 0.25, padLat = (b.getNorth() - b.getSouth()) * 0.25
   const W = b.getWest() - padLng, E = b.getEast() + padLng, S = b.getSouth() - padLat, N = b.getNorth() + padLat
   let feats: any[] = []
-  try { feats = m.querySourceFeatures('openmaptiles', { sourceLayer: 'building' }) } catch { return null }
+  let source = 'overture'
+  try { feats = m.querySourceFeatures('overture', { sourceLayer: 'building' }) } catch { feats = [] }
+  if (feats.length < 20) {
+    try { const osm = m.querySourceFeatures('openmaptiles', { sourceLayer: 'building' }); if (osm.length > feats.length) { feats = osm; source = 'osm' } } catch { /* none */ }
+  }
   const seen = new Set<string>()
   const out: any[] = []
   for (const f of feats) {
@@ -43,11 +53,20 @@ function viewBuildings(m: MLMap): ViewData | null {
       const key = `${f.id}:${lo.toFixed(6)},${la.toFixed(6)}`
       if (seen.has(key)) return
       seen.add(key)
-      const rh = Number(f.properties?.render_height ?? 5)
-      const est = !(rh > 0) || rh === 5
-      const h = est ? 8 : Math.max(3, rh - Number(f.properties?.render_min_height ?? 0) + Number(f.properties?.render_min_height ?? 0))
+      const pr = f.properties || {}
+      let h = 0, est = true
+      if (source === 'overture') {
+        const hh = Number(pr.height), fl = Number(pr.num_floors)
+        if (hh > 0) { h = hh; est = false } else if (fl > 0) { h = fl * 3.2 + 1.5; est = false } else h = 8
+      } else {
+        const rh = Number(pr.render_height ?? 5)
+        est = !(rh > 0) || rh === 5
+        h = est ? 8 : Math.max(3, rh)
+      }
       const id = `t${f.id ?? 'x'}_${i}_${out.length}`
-      out.push({ type: 'Feature', id, properties: { id, name: '', type: 'yes', height: Math.round(h * 10) / 10, height_source: est ? 'estimated' : 'osm_levels' }, geometry: { type: 'Polygon', coordinates: [ring] } })
+      let nm = ''
+      try { nm = typeof pr.names === 'string' ? (JSON.parse(pr.names).primary || '') : (pr['names.primary'] || pr.name || '') } catch { nm = '' }
+      out.push({ type: 'Feature', id, properties: { id, name: nm, type: String(pr.class || 'yes'), height: Math.round(h * 10) / 10, height_source: est ? 'estimated' : 'osm_levels' }, geometry: { type: 'Polygon', coordinates: [ring] } })
     })
   }
   if (!out.length) return null
@@ -63,7 +82,7 @@ function viewBuildings(m: MLMap): ViewData | null {
       spots.push({ id: 'poi' + p.id, name: String(p.properties.name), lat: la, lng: lo, kind: 'open', near: String(p.properties.name) })
     }
   } catch { /* no poi layer */ }
-  return { geojson: geo, spots, center: [c.lng, c.lat], bbox: [W, S, E, N], zoom: m.getZoom() }
+  return { geojson: geo, spots, center: [c.lng, c.lat], bbox: [W, S, E, N], zoom: m.getZoom(), source }
 }
 
 export default function MapView({ state, picked, onPick, highlights, flash, flyTarget, onView, onLocate }: Props) {
@@ -113,6 +132,8 @@ export default function MapView({ state, picked, onPick, highlights, flash, flyT
     m.addControl(new NavigationControl({ visualizePitch: true }), 'top-right')
     m.on('style.load', () => {
       m.addSource('shadow', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } })
+      m.addSource('overture', { type: 'vector', url: 'pmtiles://' + OVERTURE_BUILDINGS, attribution: '© Overture Maps Foundation, OpenStreetMap, Microsoft, Google, Esri' } as any)
+      m.addLayer({ id: 'ov-bld', type: 'fill', source: 'overture', 'source-layer': 'building', minzoom: 13, paint: { 'fill-color': '#CBD5E1', 'fill-opacity': 0.35 } })
       m.addSource('heat', { type: 'canvas', canvas: heatCanvas.current, coordinates: coords, animate: false } as any)
       m.addSource('bld', { type: 'geojson', data: city.toGeoJSON() as any })
       m.addSource('hl', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } })
@@ -137,7 +158,7 @@ export default function MapView({ state, picked, onPick, highlights, flash, flyT
     let tmr = 0
     const emit = () => { clearTimeout(tmr); tmr = window.setTimeout(() => { if (m.getZoom() >= 14.5) { const v = viewBuildings(m); if (v) onViewRef.current(v) } }, 350) }
     m.on('moveend', emit)
-    m.on('sourcedata', (e: any) => { if (e.sourceId === 'openmaptiles' && e.isSourceLoaded) emit() })
+    m.on('sourcedata', (e: any) => { if ((e.sourceId === 'openmaptiles' || e.sourceId === 'overture') && e.isSourceLoaded) emit() })
     m.on('mouseenter', 'bld-3d', () => { m.getCanvas().style.cursor = 'crosshair' })
     m.on('mouseleave', 'bld-3d', () => { m.getCanvas().style.cursor = '' })
     return () => { m.remove(); map.current = null }

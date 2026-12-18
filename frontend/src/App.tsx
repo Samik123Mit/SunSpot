@@ -108,7 +108,26 @@ export default function App() {
   const IITG: [number, number] = [91.6928, 26.1944]
   const onView = useCallback((v: ViewData) => {
     const near = distM(v.center[1], v.center[0], IITG[1], IITG[0]) < 2500
-    if (near) { if (campus && campus.id !== 'iitg') switchArea('iitg'); return }
+    if (near) {
+      if (campus && campus.id !== 'iitg') { switchArea('iitg'); return }
+      // fill campus gaps (e.g. Core 1-4, KV School) with Overture footprints (Google/Microsoft ML) that OSM lacks; G+3 per team
+      if (v.source === 'overture' && campus?.geojson && city) {
+        const base = campus.geojson.features.filter((f: any) => !String(f.id).startsWith('t'))
+        const have = new Set(base.map((f: any) => f.id))
+        const extras = v.geojson.features.filter((f: any) => {
+          if (have.has(f.id)) return false
+          const ring = f.geometry.coordinates[0]
+          const cx = ring.reduce((a: number, p: number[]) => a + p[0], 0) / ring.length, cy = ring.reduce((a: number, p: number[]) => a + p[1], 0) / ring.length
+          return !city.buildingAt(cx, cy) && !base.some((b: any) => { const r = b.geometry.coordinates[0]; return Math.abs(r[0][0] - cx) < 0.0004 && Math.abs(r[0][1] - cy) < 0.0004 && city.buildingAt(cx, cy) })
+        }).map((f: any) => ({ ...f, properties: { ...f.properties, height: f.properties.height_source === 'estimated' ? 14.7 : f.properties.height, height_source: f.properties.height_source === 'estimated' ? 'team_reported' : f.properties.height_source, name: f.properties.name || '' } }))
+        const prevExtra = campus.geojson.features.length - base.length
+        if (extras.length > prevExtra + 3) {
+          const merged = { type: 'FeatureCollection', features: [...base, ...extras] }
+          setGeo(merged); setCampus(c => c ? { ...c, geojson: merged } : c)
+        }
+      }
+      return
+    }
     const id = `view:${v.center[1].toFixed(2)},${v.center[0].toFixed(2)}`
     setGeo(v.geojson); setSpots(v.spots)
     setCampus(c => ({ campus: c && c.id?.startsWith('view') ? c.campus : 'Map area', center: v.center, bbox: v.bbox, id, validated: false, geojson: v.geojson,
@@ -118,7 +137,7 @@ export default function App() {
     if (demCache.current[dk] !== undefined) setDem(demCache.current[dk])
     else { demCache.current[dk] = null; setDem(null); loadDem(v.center[1], v.center[0]).then(d => { demCache.current[dk] = d; setDem(d) }).catch(() => {}) }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [campus?.id])
+  }, [campus?.id, campus?.geojson, city])
 
   const switchArea = useCallback((a: Area | 'iitg') => {
     setPicked(null); setHighlights([])
