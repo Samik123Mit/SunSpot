@@ -11,9 +11,10 @@ interface Props {
   report: (lat: number, lng: number, o: 'sunny' | 'shady', kind?: string, when?: Date, z?: number) => Promise<Correction | null>
   scheduleAlert: (atMin: number, d: string, title: string, body: string, lat: number, lng: number) => Promise<any>
   notify: (t: string, tone?: 'sun' | 'info') => void; onSave: (s: Spot) => void; onAsk: () => void
+  setMyLocation: (p: { lat: number; lng: number }) => void; useGps?: () => void
 }
 
-export default function PointSheet({ state, picked, onClose, report, scheduleAlert, notify, onSave, onAsk }: Props) {
+export default function PointSheet({ state, picked, onClose, report, scheduleAlert, notify, onSave, onAsk, setMyLocation, useGps }: Props) {
   const { city, date, minute, wx, loc } = state
   const p = picked ?? loc
   const [result, setResult] = useState<Correction | null>(null)
@@ -40,7 +41,7 @@ export default function PointSheet({ state, picked, onClose, report, scheduleAle
   const isToday = date === istDateStr()
   const nowM = isToday ? minutesOfDayIST(new Date()) : 0
   const next = win.find(w => w.s > nowM + 10)
-  const title = picked ? (inside ? `Rooftop of ${inside.name || 'a building'}` : near && near.d < 250 ? `Near ${near.n}` : 'Selected spot') : loc.real ? 'Your location' : 'Campus demo location'
+  const title = picked ? (inside ? `Rooftop of ${inside.name || 'a building'}` : near && near.d < 250 ? `Near ${near.n}` : 'Selected spot') : loc.manual ? 'Your location (set on map)' : loc.real ? `Your location (GPS ±${loc.acc ?? '?'} m)` : 'Campus demo location (no GPS yet)'
 
   const doReport = async (o: 'sunny' | 'shady') => {
     setBusy(true)
@@ -57,6 +58,10 @@ export default function PointSheet({ state, picked, onClose, report, scheduleAle
         </div>
         {picked && <button className="icon-btn" onClick={onClose} aria-label="Close"><Icon name="close" /></button>}
       </div>
+      {picked && <button className="link" onClick={() => setMyLocation(picked)}><Icon name="pin" size={14} /> Set as my location</button>}
+      {!picked && useGps && <button className="link" onClick={useGps}><Icon name="locate" size={14} /> Use GPS again</button>}
+      {!picked && !loc.real && <p className="note">No GPS fix yet. Allow location, go outdoors, or tap your spot on the map and choose "Set as my location".</p>}
+      {!picked && loc.real && (loc.acc ?? 0) > 60 && <p className="note">GPS is rough (±{loc.acc} m, common indoors). Step outside, or tap your exact spot and "Set as my location".</p>}
 
       {!inside && <div className="floor-row"><span>Height</span>{['Ground', 'Floor 1', 'Floor 2', 'Floor 3'].map((l, i) =>
         <button key={l} className={floor === i ? 'on' : ''} onClick={() => setFloor(i)}>{l}</button>)}</div>}

@@ -22,14 +22,11 @@ export default function ScanView({ state, notify, onSave, scheduleAlert }: Props
   const { city, wx, loc } = state
   const [mode, setMode] = useState<Mode>('intro')
   const [horizon, setHorizon] = useState<Horizon>([])
-  const [pos, setPos] = useState({ lat: loc.lat, lng: loc.lng, real: loc.real })
+  const pos = loc
   const [name, setName] = useState('My balcony')
   const [useBuildings, setUseBuildings] = useState(false)
   const date = istDateStr(), tomorrow = istDateStr(new Date(Date.now() + 86400000))
 
-  useEffect(() => {
-    navigator.geolocation?.getCurrentPosition(p => setPos({ lat: p.coords.latitude, lng: p.coords.longitude, real: true }), () => {}, { enableHighAccuracy: true })
-  }, [])
 
   const tl = useMemo(() => timeline(city, pos.lat, pos.lng, date, 300, 1110, 5, wx, horizon, ), [city, pos, date, wx, horizon])
   const tlNoCity = useMemo(() => timeline({ buildingAt: () => undefined, blocker: () => null } as any, pos.lat, pos.lng, date, 300, 1110, 5, wx, horizon), [pos, date, wx, horizon])
@@ -68,7 +65,7 @@ export default function ScanView({ state, notify, onSave, scheduleAlert }: Props
           </div>
         </div>
         <DayRibbon samples={samples} nowMin={nowM} />
-        <p className="note">{horizon.length} horizon points · {pos.real ? 'GPS location' : 'campus demo location'} ({pos.lat.toFixed(4)}, {pos.lng.toFixed(4)}) · weather {wx ? 'fog/cloud-aware' : 'offline'}</p>
+        <p className="note">{horizon.length} horizon points · {pos.manual ? 'location set on map' : pos.real ? `GPS ±${pos.acc ?? '?'} m` : 'campus demo location (no GPS)'} ({pos.lat.toFixed(4)}, {pos.lng.toFixed(4)}) · weather {wx ? 'fog/cloud-aware' : 'offline'}</p>
         <div className="save-row">
           <input value={name} onChange={e => setName(e.target.value)} placeholder="Spot name" />
           <button className="btn sun" disabled={!name.trim() || !horizon.length} onClick={() => onSave({ id: 'scan-' + name.trim().toLowerCase().replace(/\W+/g, '-'), name: name.trim(), lat: pos.lat, lng: pos.lng, horizon })}><Icon name="save" /> Save</button>
@@ -81,25 +78,28 @@ export default function ScanView({ state, notify, onSave, scheduleAlert }: Props
 
 // ---------------- AR camera ----------------
 function useOrientation(active: boolean) {
-  const [o, setO] = useState<{ heading: number; pitch: number; ok: boolean; absolute: boolean }>({ heading: 0, pitch: 0, ok: false, absolute: false })
-  const sm = useRef({ h: 0, p: 0, init: false })
+  const [o, setO] = useState<{ heading: number; pitch: number; ok: boolean; absolute: boolean; events: number; source: string }>({ heading: 0, pitch: 0, ok: false, absolute: false, events: 0, source: 'none' })
+  const sm = useRef({ h: 0, p: 0, init: false, n: 0, lastAbs: 0 })
   useEffect(() => {
     if (!active) return
     const onEv = (e: DeviceOrientationEvent & { webkitCompassHeading?: number }) => {
       if (e.beta == null) return
-      let heading: number, absolute = false
-      if (e.webkitCompassHeading != null) { heading = e.webkitCompassHeading; absolute = true }
-      else { heading = (360 - (e.alpha ?? 0)) % 360; absolute = (e as any).absolute === true || e.type === 'deviceorientationabsolute' }
-      const pitch = e.beta - 90
       const s = sm.current
+      const isAbsEvent = e.type === 'deviceorientationabsolute'
+      if (isAbsEvent) s.lastAbs = Date.now()
+      else if (e.webkitCompassHeading == null && Date.now() - s.lastAbs < 1000) return // prefer absolute stream when it is flowing
+      let heading: number, absolute = false, source = 'relative'
+      if (e.webkitCompassHeading != null) { heading = e.webkitCompassHeading; absolute = true; source = 'iOS compass' }
+      else { heading = (360 - (e.alpha ?? 0)) % 360; absolute = isAbsEvent || (e as any).absolute === true; source = absolute ? 'Android compass' : 'relative (no compass)' }
+      const pitch = e.beta - 90
       if (!s.init) { s.h = heading; s.p = pitch; s.init = true }
       const dh = ((heading - s.h + 540) % 360) - 180
-      s.h = (s.h + dh * 0.25 + 360) % 360; s.p = s.p + (pitch - s.p) * 0.25
-      setO({ heading: s.h, pitch: s.p, ok: true, absolute })
+      s.h = (s.h + dh * 0.25 + 360) % 360; s.p = s.p + (pitch - s.p) * 0.25; s.n++
+      setO({ heading: s.h, pitch: s.p, ok: true, absolute, events: s.n, source })
     }
-    const evName = 'ondeviceorientationabsolute' in window ? 'deviceorientationabsolute' : 'deviceorientation'
-    window.addEventListener(evName, onEv as any, true)
-    return () => window.removeEventListener(evName, onEv as any, true)
+    window.addEventListener('deviceorientationabsolute', onEv as any, true)
+    window.addEventListener('deviceorientation', onEv as any, true)
+    return () => { window.removeEventListener('deviceorientationabsolute', onEv as any, true); window.removeEventListener('deviceorientation', onEv as any, true) }
   }, [active])
   return o
 }
@@ -109,6 +109,7 @@ function ARCamera({ lat, lng, date, horizon, setHorizon, onExit, notify }: { lat
   const canvas = useRef<HTMLCanvasElement>(null)
   const [started, setStarted] = useState(false)
   const [err, setErr] = useState('')
+  const [warn, setWarn] = useState('')
   const [offset, setOffset] = useState(0)
   const [vfov, setVfov] = useState(62)
   const o = useOrientation(started)
@@ -116,8 +117,14 @@ function ARCamera({ lat, lng, date, horizon, setHorizon, onExit, notify }: { lat
 
   const start = async () => {
     try {
+      // Ask for motion access where the browser supports asking (iOS Safari, newer Chrome). Never fatal:
+      // some Android browsers report "denied" but still deliver orientation events.
       const DOE = (window as any).DeviceOrientationEvent
-      if (DOE?.requestPermission) { const r = await DOE.requestPermission(); if (r !== 'granted') throw new Error('Motion permission denied') }
+      const DME = (window as any).DeviceMotionEvent
+      try {
+        if (DOE?.requestPermission) { const r = await DOE.requestPermission(); if (r !== 'granted') setWarn('Motion access was not granted. If the arc does not move, enable Motion & Orientation for this site, then reload.') }
+        else if (DME?.requestPermission) await DME.requestPermission()
+      } catch { setWarn('Could not request motion access; trying anyway.') }
       const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 } }, audio: false })
       video.current!.srcObject = stream
       await video.current!.play()
@@ -162,14 +169,31 @@ function ARCamera({ lat, lng, date, horizon, setHorizon, onExit, notify }: { lat
     ctx.clearRect(0, 0, W, H)
     // sun path
     ctx.lineWidth = 3; ctx.strokeStyle = '#FDE047'; ctx.shadowColor = 'rgba(0,0,0,.6)'; ctx.shadowBlur = 4
-    ctx.beginPath(); let pen = false
+    ctx.beginPath(); let pen = false, onScreen = false
+    let best: { az: number; alt: number; d: number } | null = null
     for (let m = 300; m <= 1110; m += 5) {
       const { alt, az } = sunPosition(atMinute(date, m), lat, lng)
+      if (alt > -1) {
+        const d = Math.hypot(((az - heading + 540) % 360) - 180, alt - o.pitch)
+        if (!best || d < best.d) best = { az, alt, d }
+      }
       const p = alt > -1 ? project(az, alt, W, H) : null
       if (!p) { pen = false; continue }
+      if (p[0] >= 0 && p[0] <= W && p[1] >= 0 && p[1] <= H) onScreen = true
       if (pen) ctx.lineTo(p[0], p[1]); else ctx.moveTo(p[0], p[1]); pen = true
     }
     ctx.stroke()
+    if (!onScreen && best) {
+      // guide arrow toward the nearest part of today's sun path
+      const dAz = ((best.az - heading + 540) % 360) - 180, dAlt = best.alt - o.pitch
+      const ang = Math.atan2(-dAlt, dAz), r = Math.min(W, H) * 0.32
+      const ax = W / 2 + Math.cos(ang) * r, ay = H / 2 + Math.sin(ang) * r
+      ctx.save(); ctx.translate(ax, ay); ctx.rotate(ang)
+      ctx.fillStyle = '#FDE047'; ctx.beginPath(); ctx.moveTo(22, 0); ctx.lineTo(-10, -14); ctx.lineTo(-10, 14); ctx.closePath(); ctx.fill(); ctx.restore()
+      const hint = Math.abs(dAz) > Math.abs(dAlt) ? (dAz > 0 ? 'Turn right' : 'Turn left') : (dAlt > 0 ? 'Tilt up' : 'Tilt down')
+      ctx.font = '700 15px system-ui'; ctx.fillStyle = '#fff'; ctx.textAlign = 'center'
+      ctx.fillText(`${hint} to see the sun path`, W / 2, ay < H / 2 ? ay + 44 : ay - 34); ctx.textAlign = 'start'
+    }
     ctx.font = '600 13px system-ui'; ctx.fillStyle = '#fff'
     for (let h = 6; h <= 17; h++) {
       const { alt, az } = sunPosition(atMinute(date, h * 60), lat, lng)
@@ -242,27 +266,37 @@ function ARCamera({ lat, lng, date, horizon, setHorizon, onExit, notify }: { lat
   }
 
   const sunNow = sunPosition(new Date(), lat, lng)
+  const facing = (deg: number, label: string) => { setOffset(((deg - o.heading) % 360 + 360) % 360); notify(`Calibrated: you are facing ${label}`) }
+  const portrait = typeof window === 'undefined' || window.innerHeight >= window.innerWidth
   return (
     <div className="ar">
       <video ref={video} playsInline muted className="ar-video" />
       <canvas ref={canvas} className="ar-overlay" onPointerDown={started ? tap : undefined} />
       {!started && <div className="ar-start">
         <button className="btn sun" onClick={start}><Icon name="scan" /> Allow camera + motion</button>
-        {err && <p className="err">{err}. Use the sky editor instead. <button className="link" onClick={onExit}>Open editor</button></p>}
+        {err && <p className="err">{err}. On iPhone: Settings, Safari, Motion and Orientation Access ON, and allow Camera. Or use the <button className="link" onClick={onExit}>sky editor</button>.</p>}
       </div>}
       {started && <>
         <div className="ar-hud">
           <span>{Math.round(heading)}° {DIRS[Math.round(heading / 45) % 8]} · tilt {Math.round(o.pitch)}°</span>
-          {!o.ok && <span className="warn">No motion sensor data</span>}
-          {o.ok && !o.absolute && <span className="warn">Compass not absolute: align with sun</span>}
+          <span>{o.events ? `${o.source} · ${o.events} readings` : 'waiting for motion sensor…'}</span>
+          <span>{horizon.length} points</span>
+          {!portrait && <span className="warn">Hold the phone upright (portrait)</span>}
+          {o.ok && !o.absolute && <span className="warn">No true compass: calibrate below</span>}
+          {sunNow.alt <= 0 && <span className="warn">Sun is down: arc shows today's daytime path</span>}
+          {warn && !o.events && <span className="warn">{warn}</span>}
         </div>
         <div className="ar-actions">
           <button onClick={autoSkyline}>Auto skyline</button>
-          <button disabled={sunNow.alt <= 0} onClick={() => { setOffset(((sunNow.az - o.heading) % 360 + 360) % 360); notify('Compass aligned to the sun') }} title="Point the crosshair at the sun (don't stare), then tap">Align to sun</button>
+          <button onClick={() => setHorizon(h => h.slice(0, -1))} disabled={!horizon.length}>Undo</button>
           <button onClick={() => setHorizon([])}>Clear</button>
-          <label>FOV <input type="range" min={40} max={80} value={vfov} onChange={e => setVfov(+e.target.value)} /></label>
+          {sunNow.alt > 0
+            ? <button onClick={() => { setOffset(((sunNow.az - o.heading) % 360 + 360) % 360); notify('Compass aligned to the sun') }}>Align to sun</button>
+            : <span className="cal">Facing <button onClick={() => facing(0, 'north')}>N</button><button onClick={() => facing(90, 'east')}>E</button><button onClick={() => facing(180, 'south')}>S</button><button onClick={() => facing(270, 'west')}>W</button></span>}
+          <label>Rotate <input type="range" min={-180} max={180} value={offset > 180 ? offset - 360 : offset} onChange={e => setOffset((+e.target.value + 360) % 360)} /></label>
+          <label>Zoom <input type="range" min={40} max={80} value={vfov} onChange={e => setVfov(+e.target.value)} /></label>
         </div>
-        <p className="ar-tip">Tap the top edge of buildings, trees and hills, or sweep slowly and press Auto skyline.</p>
+        <p className="ar-tip">{sunNow.alt > 0 ? 'Calibrate: point the cross at the sun (don\'t stare) and tap Align to sun.' : 'Calibrate: face a known direction (Brahmaputra river is south of campus) and tap N/E/S/W.'} Then tap rooftop and tree tops.</p>
       </>}
     </div>
   )

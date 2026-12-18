@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { City, applyReport, type Correction } from './engine/city'
 import { istDateStr, minutesOfDayIST, atMinute } from './engine/solar'
 import { fetchWeather, type Wx } from './engine/weather'
-import { distM, type Spot } from './engine/planner'
+import type { Spot } from './engine/planner'
 import { api, AWS_MODE, type Alert } from './lib/api'
 import { load, save } from './lib/storage'
 import MapView from './components/MapView'
@@ -21,7 +21,7 @@ export interface Campus { campus: string; center: [number, number]; bbox: [numbe
 
 export interface AppState {
   city: City; cityVersion: number; campus: Campus; spots: Spot[]; mySpots: Spot[]; wx: Wx | null
-  date: string; minute: number; loc: { lat: number; lng: number; real: boolean }
+  date: string; minute: number; loc: { lat: number; lng: number; real: boolean; acc?: number; manual?: boolean }
 }
 
 export default function App() {
@@ -53,16 +53,23 @@ export default function App() {
   const city = useMemo(() => geo ? new City(geo, overrides, dem) : null, [geo, overrides, dem])
   const cityVersion = useMemo(() => Object.values(overrides).reduce((a, b) => a + b, 0) + Object.keys(overrides).length, [overrides])
 
-  // location: real GPS if on/near campus, else campus centre
+  const notify = useCallback((text: string, tone: 'sun' | 'info' = 'info') => {
+    setToast({ text, tone }); setTimeout(() => setToast(null), 4200)
+  }, [])
+
+  // location: live GPS anywhere (watch), else campus demo point; can be set manually from the map
+  const [manualLoc, setManualLoc] = useState(false)
   useEffect(() => {
     if (!campus) return
-    const fallback = { lat: 26.1915, lng: 91.6946, real: false }
-    setLoc(fallback)
-    navigator.geolocation?.getCurrentPosition(p => {
-      const d = distM(p.coords.latitude, p.coords.longitude, campus.center[1], campus.center[0])
-      if (d < 3000) setLoc({ lat: p.coords.latitude, lng: p.coords.longitude, real: true })
-    }, () => {}, { enableHighAccuracy: true, timeout: 8000 })
-  }, [campus])
+    setLoc(l => l ?? { lat: 26.1915, lng: 91.6946, real: false })
+    if (!navigator.geolocation) return
+    const id = navigator.geolocation.watchPosition(p => {
+      if (manualLoc) return
+      setLoc({ lat: p.coords.latitude, lng: p.coords.longitude, real: true, acc: Math.round(p.coords.accuracy) })
+    }, e => notify(`Location: ${e.message || 'permission denied'}. Tap the map and "Set as my location".`), { enableHighAccuracy: true, maximumAge: 5000, timeout: 20000 })
+    return () => navigator.geolocation.clearWatch(id)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [campus, manualLoc])
 
   useEffect(() => { if (campus) fetchWeather(campus.center[1], campus.center[0]).then(setWx) }, [campus])
   useEffect(() => { if (!AWS_MODE) save('overrides', overrides) }, [overrides])
@@ -71,9 +78,6 @@ export default function App() {
   useEffect(() => save('obs', obs), [obs])
   useEffect(() => { if (AWS_MODE) api.overrides().then(r => setOverrides(r.overrides)).catch(() => {}) }, [])
 
-  const notify = useCallback((text: string, tone: 'sun' | 'info' = 'info') => {
-    setToast({ text, tone }); setTimeout(() => setToast(null), 4200)
-  }, [])
 
   // alerts: AWS = EventBridge Scheduler -> SNS, polled here; demo = local timers
   useEffect(() => {
@@ -155,7 +159,8 @@ export default function App() {
           <TimeBar state={state} setDate={setDate} setMinute={setMinute} />
         </section>
         <aside className="panel">
-          {tab === 'map' && <PointSheet state={state} picked={picked} onClose={() => setPicked(null)} report={report} scheduleAlert={scheduleAlert}
+          {tab === 'map' && <PointSheet state={state} picked={picked} setMyLocation={p => { setManualLoc(true); setLoc({ ...p, real: true, manual: true }); setPicked(null); notify('Location set. Your GPS is paused (tap "Use GPS" to resume).') }}
+            useGps={manualLoc ? () => { setManualLoc(false); notify('Using live GPS again') } : undefined} onClose={() => setPicked(null)} report={report} scheduleAlert={scheduleAlert}
             notify={notify} onSave={s => { setMySpots(x => [...x, s]); if (AWS_MODE) api.saveSpot(s).catch(() => {}); notify(`Saved “${s.name}”`) }}
             onAsk={() => setTab('ask')} />}
           {tab === 'scan' && <ScanView state={state} notify={notify} scheduleAlert={scheduleAlert}

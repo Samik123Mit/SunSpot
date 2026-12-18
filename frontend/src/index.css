@@ -221,3 +221,8 @@ b.ok { color: var(--ok); }
 .onb-card p { margin: 0; color: var(--ink2); line-height: 1.5; position: relative; }
 .onb-sun { position: absolute; right: -60px; top: -60px; width: 220px; height: 220px; border-radius: 50%; background: radial-gradient(circle, #FDE047, rgba(249,115,22,.35) 55%, transparent 70%); }
 .onb-dots { display: flex; gap: 6px; } .onb-dots i { width: 8px; height: 8px; border-radius: 50%; background: #E2C9A0; } .onb-dots i.on { background: var(--sun2); width: 22px; border-radius: 6px; }
+.ar-actions .cal { background: rgba(255,255,255,.92); border-radius: 10px; padding: 4px 6px; font-size: .74rem; font-weight: 700; display: flex; gap: 3px; align-items: center; }
+.ar-actions .cal button { padding: 4px 7px; background: #0F172A; color: #FDE047; border-radius: 6px; }
+.ar-actions { bottom: 40px; }
+.ar-actions input[type=range] { width: 64px; }
+.ar-hud span { font-size: .68rem; }
