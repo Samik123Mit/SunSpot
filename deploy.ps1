@@ -1,0 +1,76 @@
+# SunSpot one-click deploy for Windows PowerShell.
+# Prereqs: AWS CLI v2, SAM CLI, Python 3.12, Node 20+, Git, and `aws configure` already done (region us-east-1).
+# Run from the repo root:   powershell -ExecutionPolicy Bypass -File .\deploy.ps1 -Email you@example.com
+param(
+  [string]$Email = "",
+  [string]$Stack = "sunspot",
+  [string]$Region = "us-east-1",
+  [string]$ModelId = "us.amazon.nova-pro-v1:0",
+  [string]$AppName = "SunSpot"
+)
+$ErrorActionPreference = "Stop"
+function Step($m) { Write-Host "`n==> $m" -ForegroundColor Yellow }
+function Need($cmd, $hint) { if (-not (Get-Command $cmd -ErrorAction SilentlyContinue)) { throw "$cmd not found. Install: $hint" } }
+
+Step "Checking tools"
+Need aws "winget install Amazon.AWSCLI"
+Need sam "winget install Amazon.SAM-CLI"
+Need node "winget install OpenJS.NodeJS.LTS"
+Need npm "comes with Node"
+$py = (Get-Command py -ErrorAction SilentlyContinue)
+if ($py) { $v = & py -3.12 --version 2>$null }
+if (-not $v) { Write-Host "Python 3.12 not found via 'py -3.12'. SAM may fail; install with: winget install Python.Python.3.12" -ForegroundColor Red }
+$who = aws sts get-caller-identity --output json | ConvertFrom-Json
+Write-Host "AWS account $($who.Account) as $($who.Arn)"
+
+Step "Building backend (SAM)"
+Push-Location backend
+sam build
+if ($LASTEXITCODE -ne 0) { throw "sam build failed. If it says python3.12 not found, install Python 3.12 and reopen PowerShell, or install Docker and run: sam build --use-container" }
+
+Step "Deploying backend stack '$Stack' to $Region"
+$params = "ModelId=$ModelId"
+if ($Email) { $params += " AlertEmail=$Email" }
+sam deploy --stack-name $Stack --region $Region --resolve-s3 --capabilities CAPABILITY_IAM `
+  --no-confirm-changeset --no-fail-on-empty-changeset --parameter-overrides $params
+if ($LASTEXITCODE -ne 0) { throw "sam deploy failed (see the error above)" }
+$outs = aws cloudformation describe-stacks --stack-name $Stack --region $Region --query "Stacks[0].Outputs" --output json | ConvertFrom-Json
+$api = ($outs | Where-Object OutputKey -eq "ApiUrl").OutputValue
+$pre = ($outs | Where-Object OutputKey -eq "PrecomputeFunctionName").OutputValue
+Pop-Location
+Write-Host "API: $api" -ForegroundColor Green
+
+Step "Precomputing today's sun-hours heat map"
+aws lambda invoke --function-name $pre --region $Region "$env:TEMP\sunspot-pre.json" | Out-Null
+Get-Content "$env:TEMP\sunspot-pre.json"
+
+Step "Smoke tests"
+Invoke-RestMethod "$api/health" | ConvertTo-Json -Compress
+$agent = Invoke-RestMethod -Method Post -Uri "$api/agent" -ContentType "application/json" -Body '{"message":"sunny spot 2pm to 4pm within 10 min","lat":26.1925,"lng":91.6965}'
+Write-Host "Agent engine: $($agent.engine)  reply: $($agent.reply)"
+if ($agent.engine -ne "bedrock") { Write-Host "Agent used the fallback. Enable 'Amazon Nova Pro' in Bedrock console > Model access ($Region), then retry." -ForegroundColor Red }
+
+Step "Building frontend"
+Push-Location frontend
+"VITE_API_URL=$api" | Out-File -Encoding ascii .env
+npm ci
+npm run build
+if ($LASTEXITCODE -ne 0) { throw "frontend build failed" }
+$zip = "$env:TEMP\sunspot-dist.zip"
+if (Test-Path $zip) { Remove-Item $zip }
+Compress-Archive -Path dist\* -DestinationPath $zip
+Pop-Location
+
+Step "Publishing to AWS Amplify Hosting"
+$appId = aws amplify list-apps --region $Region --query "apps[?name=='$AppName'].appId | [0]" --output text
+if (-not $appId -or $appId -eq "None") {
+  $appId = aws amplify create-app --name $AppName --region $Region --query "app.appId" --output text
+  aws amplify create-branch --app-id $appId --branch-name main --region $Region | Out-Null
+}
+$dep = aws amplify create-deployment --app-id $appId --branch-name main --region $Region --output json | ConvertFrom-Json
+Invoke-RestMethod -Method Put -Uri $dep.zipUploadUrl -InFile $zip -ContentType "application/zip" | Out-Null
+aws amplify start-deployment --app-id $appId --branch-name main --job-id $dep.jobId --region $Region | Out-Null
+$url = "https://main.$appId.amplifyapp.com"
+Write-Host "`nDONE. Live app: $url" -ForegroundColor Green
+Write-Host "API: $api"
+Write-Host "Open the link on both phones. Badge should say 'AWS live'."
