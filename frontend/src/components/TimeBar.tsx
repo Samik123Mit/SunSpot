@@ -31,7 +31,7 @@ export default function TimeBar({ state, setDate, setMinute }: { state: AppState
     <div className="timebar">
       <div className="tb-row">
         <div className="chips">
-          {[[today, 'Today'], [tomorrow, 'Tomorrow'], ['2026-12-21', 'Dec 21 (solstice)']].map(([d, l]) =>
+          {[[today, 'Today'], [tomorrow, 'Tomorrow'], city.lat0 >= 0 ? ['2026-12-21', 'Dec 21 (shortest day)'] : ['2027-06-21', 'Jun 21 (shortest day)']].map(([d, l]) =>
             <button key={d} className={date === d ? 'on' : ''} onClick={() => setDate(d)}>{l}</button>)}
           <input type="date" value={date} onChange={e => e.target.value && setDate(e.target.value)} aria-label="Pick date" />
         </div>

@@ -26,22 +26,24 @@ export function sunPosition(date: Date, lat: number, lng: number) {
   return { alt: alt / RAD, az: ((az / RAD + 180) % 360 + 360) % 360 }
 }
 
-export const IST_OFFSET_MIN = 330
+/** UTC offset (minutes) of the area being viewed. Default IST; set from the weather API's utc_offset for other places. */
+export let TZ_OFFSET_MIN = 330
+export function setTzOffset(min: number) { TZ_OFFSET_MIN = min }
 
-/** midnight IST of the given YYYY-MM-DD (or today) as a Date */
+/** local midnight (area time zone) of the given YYYY-MM-DD (or today) as a Date */
 export function istMidnight(dateStr?: string) {
   let y: number, mo: number, d: number
   if (dateStr) {
     ;[y, mo, d] = dateStr.split('-').map(Number)
   } else {
-    const n = new Date(Date.now() + IST_OFFSET_MIN * 60000)
+    const n = new Date(Date.now() + TZ_OFFSET_MIN * 60000)
     y = n.getUTCFullYear(); mo = n.getUTCMonth() + 1; d = n.getUTCDate()
   }
-  return new Date(Date.UTC(y, mo - 1, d) - IST_OFFSET_MIN * 60000)
+  return new Date(Date.UTC(y, mo - 1, d) - TZ_OFFSET_MIN * 60000)
 }
 
-export const istDateStr = (t: Date = new Date()) => new Date(t.getTime() + IST_OFFSET_MIN * 60000).toISOString().slice(0, 10)
-export const istHM = (t: Date) => new Date(t.getTime() + IST_OFFSET_MIN * 60000).toISOString().slice(11, 16)
+export const istDateStr = (t: Date = new Date()) => new Date(t.getTime() + TZ_OFFSET_MIN * 60000).toISOString().slice(0, 10)
+export const istHM = (t: Date) => new Date(t.getTime() + TZ_OFFSET_MIN * 60000).toISOString().slice(11, 16)
 export const minutesOfDayIST = (t: Date) => {
   const s = istHM(t)
   return +s.slice(0, 2) * 60 + +s.slice(3)

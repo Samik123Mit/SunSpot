@@ -33,7 +33,8 @@ export default function AskView({ state, onPlaces, scheduleAlert }: Props) {
     setMsgs(m => [...m, { role: 'user', text }]); setInput(''); setBusy(true)
     const ctx = { city: state.city, wx: state.wx, lat: state.loc.lat, lng: state.loc.lng, spots: state.spots, mySpots: state.mySpots, schedule: scheduleAlert }
     let reply: AgentReply
-    try { reply = AWS_MODE ? await api.agent(text, state.loc.lat, state.loc.lng, history) : await localAgent(text, ctx) }
+    const remote = AWS_MODE && state.campus.id === 'iitg'
+    try { reply = remote ? await api.agent(text, state.loc.lat, state.loc.lng, history) : await localAgent(text, ctx) }
     catch { reply = await localAgent(text, ctx); reply.engine = 'on-device planner (backend unreachable)' }
     setMsgs(m => [...m, { role: 'assistant', text: reply.reply, reply }]); setBusy(false)
     if (reply.places?.length) onPlaces(reply.places)
@@ -41,7 +42,7 @@ export default function AskView({ state, onPlaces, scheduleAlert }: Props) {
 
   return (
     <div className="sheet ask">
-      <div className="sheet-head"><div><h2>Ask SunSpot</h2><small>{AWS_MODE ? 'Strands Agents + Amazon Bedrock, with ray-casting tools' : 'On-device planner (deploy backend for Bedrock agent)'}</small></div>
+      <div className="sheet-head"><div><h2>Ask SunSpot</h2><small>{AWS_MODE && state.campus.id === 'iitg' ? 'Strands Agents + Amazon Bedrock, with ray-casting tools' : `On-device planner for ${state.campus.campus}`}</small></div>
         {msgs.length > 0 && <button className="link" onClick={() => setMsgs([])}>Clear</button>}</div>
       <div className="chat">
         {msgs.length === 0 && <div className="suggest">{SUGGEST.map(s => <button key={s} onClick={() => ask(s)}>{s}</button>)}</div>}

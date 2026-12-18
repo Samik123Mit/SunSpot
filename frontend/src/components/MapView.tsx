@@ -103,7 +103,8 @@ export default function MapView({ state, picked, onPick, highlights, flash }: Pr
     if (alt <= 0.3) {
       data = { type: 'FeatureCollection', features: [{ type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [[coords[0], coords[1], coords[2], coords[3], coords[0]]] } }] }
     } else {
-      const polys = city.shadowShapes(Math.max(alt, 1.5), az).map(p => [[...p.map(([x, y]) => city.toLonLat(x, y)), city.toLonLat(...p[0])]] as any)
+      const shapes = city.buildings.length > 120 ? city.shadowHulls(Math.max(alt, 1.5), az) : city.shadowShapes(Math.max(alt, 1.5), az)
+      const polys = shapes.map(p => [[...p.map(([x, y]) => city.toLonLat(x, y)), city.toLonLat(...p[0])]] as any)
       let merged: any
       try { merged = polygonClipping.union(polys[0], ...polys.slice(1)) } catch { merged = polys }
       data = { type: 'FeatureCollection', features: [{ type: 'Feature', properties: {}, geometry: { type: 'MultiPolygon', coordinates: merged } }] }
@@ -111,7 +112,7 @@ export default function MapView({ state, picked, onPick, highlights, flash }: Pr
     ;(m.getSource('shadow') as any).setData(data)
     m.setPaintProperty('shadow', 'fill-opacity', alt <= 0.3 ? 0.55 : 0.42)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ready, date, minute, state.cityVersion])
+  }, [ready, date, minute, state.cityVersion, city])
 
   // building heights (self-correction) + flash
   useEffect(() => {
@@ -121,6 +122,14 @@ export default function MapView({ state, picked, onPick, highlights, flash }: Pr
     g.features.forEach((f: any) => { f.properties.flash = f.id === flash ? 1 : 0 })
     ;(m.getSource('bld') as any).setData(g)
   }, [ready, state.cityVersion, flash, city])
+
+  // new area -> fly there
+  useEffect(() => {
+    const m = map.current
+    if (!m || !ready) return
+    m.flyTo({ center: [campus.center[0], campus.center[1]], zoom: campus.id === 'iitg' ? 16.2 : 16.4, pitch: 55, bearing: 160, duration: 1200 })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, campus.id])
 
   useEffect(() => {
     const m = map.current
@@ -171,15 +180,15 @@ export default function MapView({ state, picked, onPick, highlights, flash }: Pr
         if (ev.data.progress != null) { if (!cancelled) setHeatInfo({ progress: ev.data.progress }) }
         else { show(ev.data.grid, 'on-device'); w.terminate() }
       }
-      fetch('/data/buildings.geojson').then(r => r.json()).then(geojson => w.postMessage({ geojson, overrides, date }))
+      w.postMessage({ geojson: campus.geojson, overrides, date })
       return w
     }
     let worker: Worker | null = null
-    if (AWS_MODE) api.heatmap(date).then(g => show(g, 'nightly Lambda')).catch(() => { worker = local() })
+    if (AWS_MODE && campus.id === 'iitg') api.heatmap(date).then(g => show(g, 'nightly Lambda')).catch(() => { worker = local() })
     else worker = local()
     return () => { cancelled = true; worker?.terminate() }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ready, heat, date, state.cityVersion])
+  }, [ready, heat, date, state.cityVersion, campus.id])
 
   const togglePitch = () => { const m = map.current!; const p = !pitched; setPitched(p); m.easeTo({ pitch: p ? 55 : 0, bearing: p ? 160 : 0, duration: 700 }) }
   const locate = () => map.current?.flyTo({ center: [state.loc.lng, state.loc.lat], zoom: 17, duration: 900 })
@@ -197,7 +206,7 @@ export default function MapView({ state, picked, onPick, highlights, flash }: Pr
           {heatInfo.progress < 1 ? <div className="legend-progress"><i style={{ width: `${heatInfo.progress * 100}%` }} /><span>Ray-casting {Math.round(heatInfo.progress * 100)}%</span></div> : <>
             <div className="legend-bar" />
             <div className="legend-labels"><span>0 h</span><span>Direct sun hours, {date}</span><span>{heatInfo.max?.toFixed(1)} h</span></div>
-            <small>{heatInfo.source === 'nightly Lambda' ? 'Precomputed by nightly AWS Lambda' : 'Computed on-device'} · {campus.campus}</small>
+            <small>{heatInfo.source === 'nightly Lambda' ? 'Precomputed by nightly AWS Lambda' : 'Computed on-device'} · {campus.campus}{campus.validated ? ' · field-validated' : ' · heights partly estimated'}</small>
           </>}
         </div>
       )}

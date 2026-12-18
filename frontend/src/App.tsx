@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { City, applyReport, type Correction } from './engine/city'
-import { istDateStr, minutesOfDayIST, atMinute } from './engine/solar'
+import { istDateStr, minutesOfDayIST, atMinute, setTzOffset, TZ_OFFSET_MIN } from './engine/solar'
 import { fetchWeather, type Wx } from './engine/weather'
 import type { Spot } from './engine/planner'
 import { api, AWS_MODE, type Alert } from './lib/api'
@@ -13,11 +13,14 @@ import AskView from './components/AskView'
 import FieldView from './components/FieldView'
 import { Logo, Icon } from './components/ui'
 import Onboarding from './components/Onboarding'
+import Explore from './components/Explore'
+import type { Area } from './lib/area'
+import { distM } from './engine/planner'
 
 export type Tab = 'map' | 'scan' | 'ask' | 'field'
 export interface Obs { id: string; time: string; lat: number; lng: number; observed: 'sunny' | 'shady'; predicted: 'sunny' | 'shady'; agree: boolean; kind: string; change?: string }
 export interface LocalAlert extends Alert { local?: boolean }
-export interface Campus { campus: string; center: [number, number]; bbox: [number, number, number, number] }
+export interface Campus { campus: string; center: [number, number]; bbox: [number, number, number, number]; id?: string; validated?: boolean; geojson?: any; stats?: Area['stats'] }
 
 export interface AppState {
   city: City; cityVersion: number; campus: Campus; spots: Spot[]; mySpots: Spot[]; wx: Wx | null
@@ -29,7 +32,8 @@ export default function App() {
   const [dem, setDem] = useState<any>(null)
   const [campus, setCampus] = useState<Campus | null>(null)
   const [spots, setSpots] = useState<Spot[]>([])
-  const [overrides, setOverrides] = useState<Record<string, number>>(() => AWS_MODE ? {} : load('overrides', {}))
+  const [overrides, setOverrides] = useState<Record<string, number>>(() => AWS_MODE ? {} : load('overrides.iitg', load('overrides', {})))
+  const [explore, setExplore] = useState(false)
   const [date, setDate] = useState(istDateStr())
   const [minute, setMinute] = useState(() => Math.min(1080, Math.max(420, minutesOfDayIST(new Date()))))
   const [wx, setWx] = useState<Wx | null>(null)
@@ -46,7 +50,7 @@ export default function App() {
 
   useEffect(() => {
     Promise.all([fetch('/data/buildings.geojson').then(r => r.json()), fetch('/data/campus.json').then(r => r.json()), fetch('/data/spots.json').then(r => r.json())])
-      .then(([g, c, s]) => { setGeo(g); setCampus(c); setSpots(s) })
+      .then(([g, c, s]) => { setGeo(g); setCampus({ ...c, id: 'iitg', validated: true, geojson: g }); setSpots(s) })
     fetch('/data/dem.json').then(r => r.ok ? r.json() : null).then(setDem).catch(() => {})
   }, [])
 
@@ -71,8 +75,35 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [campus, manualLoc])
 
-  useEffect(() => { if (campus) fetchWeather(campus.center[1], campus.center[0]).then(setWx) }, [campus])
-  useEffect(() => { if (!AWS_MODE) save('overrides', overrides) }, [overrides])
+  const areaId = campus?.id ?? 'iitg'
+  const awsArea = AWS_MODE && areaId === 'iitg'
+  useEffect(() => {
+    if (!campus) return
+    setWx(null)
+    fetchWeather(campus.center[1], campus.center[0]).then(w => {
+      setWx(w)
+      if (w?.__offsetMin != null && w.__offsetMin !== TZ_OFFSET_MIN) {
+        setTzOffset(w.__offsetMin)
+        setDate(istDateStr()); setMinute(Math.min(1080, Math.max(420, minutesOfDayIST(new Date()))))
+      }
+    })
+  }, [campus])
+  useEffect(() => { if (!awsArea) save('overrides.' + areaId, overrides) }, [overrides, areaId, awsArea])
+
+  const switchArea = useCallback((a: Area | 'iitg') => {
+    setPicked(null); setHighlights([])
+    if (a === 'iitg') {
+      Promise.all([fetch('/data/buildings.geojson').then(r => r.json()), fetch('/data/campus.json').then(r => r.json()), fetch('/data/spots.json').then(r => r.json()), fetch('/data/dem.json').then(r => r.json())])
+        .then(([g, c, sp, d]) => {
+          setGeo(g); setDem(d); setSpots(sp); setCampus({ ...c, id: 'iitg', validated: true, geojson: g })
+          if (AWS_MODE) api.overrides().then(r => setOverrides(r.overrides)).catch(() => setOverrides({})); else setOverrides(load('overrides.iitg', {}))
+        })
+      return
+    }
+    setGeo(a.geojson); setDem(a.dem); setSpots(a.spots); setOverrides(load('overrides.' + a.id, {}))
+    setCampus({ campus: a.name, center: a.center, bbox: a.bbox, id: a.id, validated: false, geojson: a.geojson, stats: a.stats })
+    notify(`${a.name}: ${a.stats?.buildings ?? 0} buildings, ${a.spots.length} open spaces loaded`, 'sun')
+  }, [notify])
   useEffect(() => save('mySpots', mySpots), [mySpots])
   useEffect(() => save('alerts', alerts), [alerts])
   useEffect(() => save('obs', obs), [obs])
@@ -117,8 +148,9 @@ export default function App() {
     if (!city) return null
     const clone = new City(geo, overrides, dem)
     let res: Correction = applyReport(clone, lng, lat, when, observed, z)
-    if (AWS_MODE) {
+    if (awsArea) {
       try {
+        if (!awsArea) throw new Error('local area')
         const r = await api.report({ lat, lng, time: when.toISOString(), observed, kind, z })
         const ch = r.change ? (r.change.type === 'height'
           ? { type: 'height' as const, buildingId: r.change.building_id, building: r.change.building, oldHeight: r.change.old_height, newHeight: r.change.new_height }
@@ -135,7 +167,7 @@ export default function App() {
       change: res.change?.type === 'height' ? `${res.change.building}: ${res.change.oldHeight} → ${res.change.newHeight} m` : res.change?.type === 'unmodelled' ? 'unmodelled obstacle' : undefined }
     setObs(x => [entry, ...x])
     return res
-  }, [city, geo, overrides, dem])
+  }, [city, geo, overrides, dem, awsArea])
 
   if (!city || !campus || !loc) return <div className="boot"><Logo /><p>Loading campus model…</p></div>
 
@@ -149,7 +181,7 @@ export default function App() {
           <span className={`pill ${AWS_MODE ? 'pill-aws' : ''}`} title={AWS_MODE ? 'Connected to AWS backend' : 'Running fully on-device'}>
             {AWS_MODE ? 'AWS live' : 'Demo mode'}
           </span>
-          <span className="pill">{campus.campus}</span>
+          <button className="pill pill-area" onClick={() => setExplore(true)} title="Explore anywhere"><Icon name="pin" size={12} /> {campus.campus.length > 22 ? campus.campus.slice(0, 22) + '…' : campus.campus} ▾</button>
         </div>
       </header>
 
@@ -160,7 +192,8 @@ export default function App() {
         </section>
         <aside className="panel">
           {tab === 'map' && <PointSheet state={state} picked={picked} setMyLocation={p => { setManualLoc(true); setLoc({ ...p, real: true, manual: true }); setPicked(null); notify('Location set. Your GPS is paused (tap "Use GPS" to resume).') }}
-            useGps={manualLoc ? () => { setManualLoc(false); notify('Using live GPS again') } : undefined} onClose={() => setPicked(null)} report={report} scheduleAlert={scheduleAlert}
+            useGps={manualLoc ? () => { setManualLoc(false); notify('Using live GPS again') } : undefined}
+            farAway={loc.real && distM(loc.lat, loc.lng, campus.center[1], campus.center[0]) > 2500 ? () => setExplore(true) : undefined} onClose={() => setPicked(null)} report={report} scheduleAlert={scheduleAlert}
             notify={notify} onSave={s => { setMySpots(x => [...x, s]); if (AWS_MODE) api.saveSpot(s).catch(() => {}); notify(`Saved “${s.name}”`) }}
             onAsk={() => setTab('ask')} />}
           {tab === 'scan' && <ScanView state={state} notify={notify} scheduleAlert={scheduleAlert}
@@ -177,6 +210,7 @@ export default function App() {
           <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}><Icon name={ic} /><span>{label}</span></button>)}
       </nav>
       {toast && <div className={`toast toast-${toast.tone}`}>{toast.text}</div>}
+      {explore && <Explore current={campus} loc={loc} onClose={() => setExplore(false)} onPick={a => { setExplore(false); switchArea(a) }} />}
       {onb && <Onboarding onDone={() => { setOnb(false); save('onboarded', true) }} />}
     </div>
   )

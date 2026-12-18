@@ -5,16 +5,17 @@ import { timeline, windows, dryingScore, lostBy, distM, type Spot } from '../eng
 import { atMinute, fmtMin, istDateStr, minutesOfDayIST } from '../engine/solar'
 import { DayRibbon, Icon } from './ui'
 import { shareSunCard } from '../lib/shareCard'
+import { facadeTable } from '../engine/facades'
 
 interface Props {
   state: AppState; picked: { lat: number; lng: number } | null; onClose: () => void
   report: (lat: number, lng: number, o: 'sunny' | 'shady', kind?: string, when?: Date, z?: number) => Promise<Correction | null>
   scheduleAlert: (atMin: number, d: string, title: string, body: string, lat: number, lng: number) => Promise<any>
   notify: (t: string, tone?: 'sun' | 'info') => void; onSave: (s: Spot) => void; onAsk: () => void
-  setMyLocation: (p: { lat: number; lng: number }) => void; useGps?: () => void
+  setMyLocation: (p: { lat: number; lng: number }) => void; useGps?: () => void; farAway?: () => void
 }
 
-export default function PointSheet({ state, picked, onClose, report, scheduleAlert, notify, onSave, onAsk, setMyLocation, useGps }: Props) {
+export default function PointSheet({ state, picked, onClose, report, scheduleAlert, notify, onSave, onAsk, setMyLocation, useGps, farAway }: Props) {
   const { city, date, minute, wx, loc } = state
   const p = picked ?? loc
   const [result, setResult] = useState<Correction | null>(null)
@@ -32,6 +33,7 @@ export default function PointSheet({ state, picked, onClose, report, scheduleAle
     return best
   }, [city, p.lat, p.lng])
 
+  const facades = useMemo(() => inside ? facadeTable(city, inside, date, wx) : null, [inside, city, date, wx, state.cityVersion])
   const samples = useMemo(() => timeline(city, p.lat, p.lng, date, 300, 1110, 5, wx, null, z), [city, p.lat, p.lng, date, wx, state.cityVersion, z])
   const win = windows(samples), geo = windows(samples, 'geo')
   const total = win.reduce((a, w) => a + w.minutes, 0), geoTotal = geo.reduce((a, w) => a + w.minutes, 0)
@@ -58,6 +60,7 @@ export default function PointSheet({ state, picked, onClose, report, scheduleAle
         </div>
         {picked && <button className="icon-btn" onClick={onClose} aria-label="Close"><Icon name="close" /></button>}
       </div>
+      {!picked && farAway && <div className="banner"><b>You're not near {state.campus.campus}.</b> Load the buildings around you to see your own shadows. <button className="btn sun" onClick={farAway}><Icon name="pin" /> Explore my area</button></div>}
       {picked && <button className="link" onClick={() => setMyLocation(picked)}><Icon name="pin" size={14} /> Set as my location</button>}
       {!picked && useGps && <button className="link" onClick={useGps}><Icon name="locate" size={14} /> Use GPS again</button>}
       {!picked && !loc.real && <p className="note">No GPS fix yet. Allow location, go outdoors, or tap your spot on the map and choose "Set as my location".</p>}
@@ -74,6 +77,15 @@ export default function PointSheet({ state, picked, onClose, report, scheduleAle
       {geoTotal > total && <p className="note">Buildings alone allow {Math.floor(geoTotal / 60)}h {geoTotal % 60}m; fog/cloud forecast removes {geoTotal - total} min.</p>}
       {lost.length > 0 && <div className="lost"><h4>Where the sun goes</h4>{lost.map(([why, m]) => <div key={why}><span>{why}</span><b>{m} min</b></div>)}</div>}
 
+      {facades && <div className="block">
+        <h4>Which side & floor gets sun? <small>({inside!.name || 'this building'}, {date === istDateStr() ? 'today' : date})</small></h4>
+        <table className="facades"><thead><tr><th></th>{facades.floors.map(f => <th key={f}>Floor {f}</th>)}</tr></thead>
+          <tbody>{facades.rows.map(r => <tr key={r.side}><th>{r.side} side</th>{r.cells.map(c => {
+            const best = facades.best.side === r.side && facades.best.floor === c.floor
+            return <td key={c.floor} className={best ? 'best' : ''} style={{ background: `rgba(251,191,36,${Math.min(1, c.minutes / 600) * 0.85 + 0.05})` }}>{Math.floor(c.minutes / 60)}h {c.minutes % 60}m</td>
+          })}</tr>)}</tbody></table>
+        <small>Best: {facades.best.side} side, floor {facades.best.floor} ({Math.floor(facades.best.minutes / 60)}h {facades.best.minutes % 60}m of direct sun). Balconies 1.5 m outside each wall, with hills, other buildings and the fog/cloud forecast.</small>
+      </div>}
       <div className="dry">
         <div className="dry-head"><h4>Clothes-drying score</h4><b className={`dry-${dry.label.toLowerCase().replace(' ', '')}`}>{dry.score}/100 · {dry.label}</b></div>
         <div className="meter"><i style={{ width: `${dry.score}%` }} /></div>

@@ -142,11 +142,27 @@ export class City {
     }
     return out
   }
+  /** fast approximation for big areas: per building, convex hull of footprint + its shadow-translated copy */
+  shadowHulls(alt: number, az: number) {
+    if (alt <= 0) return []
+    const L = 1 / Math.tan(alt * Math.PI / 180)
+    const sx = -Math.sin(az * Math.PI / 180) * L, sy = -Math.cos(az * Math.PI / 180) * L
+    return this.buildings.map(b => hull([...b.ring, ...b.ring.map(([x, y]) => [x + sx * b.height, y + sy * b.height] as [number, number])]))
+  }
   toGeoJSON() {
     return { type: 'FeatureCollection', features: this.buildings.map(b => ({ type: 'Feature', id: b.id,
       properties: { id: b.id, name: b.name, height: b.height, changed: Math.abs(b.height - b.baseHeight) > 0.05 ? 1 : 0, source: b.heightSource },
       geometry: { type: 'Polygon', coordinates: [b.lonlat] } })) }
   }
+}
+
+function hull(pts: [number, number][]): [number, number][] {
+  const p = [...pts].sort((a, b) => a[0] - b[0] || a[1] - b[1])
+  const cross = (o: number[], a: number[], b: number[]) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
+  const lo: [number, number][] = [], up: [number, number][] = []
+  for (const q of p) { while (lo.length >= 2 && cross(lo[lo.length - 2], lo[lo.length - 1], q) <= 0) lo.pop(); lo.push(q) }
+  for (const q of p.reverse()) { while (up.length >= 2 && cross(up[up.length - 2], up[up.length - 1], q) <= 0) up.pop(); up.push(q) }
+  return lo.slice(0, -1).concat(up.slice(0, -1))
 }
 
 export function horizonAlt(h: Horizon, az: number) {

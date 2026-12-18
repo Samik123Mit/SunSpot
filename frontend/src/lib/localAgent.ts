@@ -2,6 +2,7 @@
 import { City } from '../engine/city'
 import { timeline, windows, rankSpots, dryingScore, type Spot } from '../engine/planner'
 import { istDateStr, minutesOfDayIST, fmtMin } from '../engine/solar'
+import { facadeTable } from '../engine/facades'
 import { type Wx, wxAt, SUNSHINE_DNI } from '../engine/weather'
 import type { AgentReply, TraceStep } from './api'
 
@@ -31,6 +32,18 @@ export async function localAgent(msg: string, c: AgentCtx): Promise<AgentReply> 
     const best = rows[0], worst = rows[rows.length - 1]
     return done(`${cap(hostel)}: best for drying is ${best.spot} (${best.sun_minutes} min direct sun, score ${best.drying_score}/100). Worst: ${worst.spot} (${worst.sun_minutes} min). South-side balconies win in winter; north side barely sees the sun.`,
       [best.s, worst.s].map(s => ({ name: s.name, lat: s.lat, lng: s.lng })))
+  }
+  // any building by name (or the one you are in): which side & floor gets sun
+  if (m.match(/which side|which floor|which flat|which balcony|best side|best floor/)) {
+    const named = c.city.buildings.filter(b => b.name).find(b => m.includes(b.name.toLowerCase().replace(/ (hostel|building|tower|block)$/, '')))
+    const b = named || c.city.buildingAt(c.lng, c.lat)
+    if (b) {
+      const t = facadeTable(c.city, b, date, c.wx)
+      trace.push({ tool: 'compare_facades', input: { building: b.name || 'your building', date }, output: t.rows.map(r => ({ side: r.side, floors: r.cells.map(x => `${x.floor}: ${x.minutes} min`) })) })
+      const sideMin = t.rows.map(r => ({ side: r.side, avg: Math.round(r.cells.reduce((a, x) => a + x.minutes, 0) / r.cells.length) })).sort((a, b2) => b2.avg - a.avg)
+      return done(`${b.name || 'Your building'}: best is the ${t.best.side} side, floor ${t.best.floor} (${Math.floor(t.best.minutes / 60)}h ${t.best.minutes % 60}m of direct sun). Side ranking: ${sideMin.map(x => `${x.side} ${Math.floor(x.avg / 60)}h${x.avg % 60}m`).join(', ')}.`,
+        t.rows.map(r => ({ name: `${r.side} side`, lat: r.lat, lng: r.lng })))
+    }
   }
   const mine = c.mySpots.find(s => m.includes(s.name.toLowerCase())) || (m.match(/balcony|room|terrace|window|my spot/) ? c.mySpots[0] : undefined)
 
