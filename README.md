@@ -1,6 +1,6 @@
 # ☀️ SunSpot: find your sun
 
-**Hyperlocal winter sunlight intelligence.** Weather apps tell you the *city* is sunny. SunSpot tells you whether **your balcony, hostel lawn or rooftop** gets direct sun, when, and for how long. It also learns from you when it's wrong.
+**Hyperlocal winter sunlight intelligence, for any street on Earth.** Weather apps tell you the *city* is sunny. SunSpot tells you whether **your balcony, hostel lawn or rooftop** gets direct sun, when, and for how long. It also learns from you when it's wrong.
 
 Built by **team The Slayers** (Samiksha Mitra, Rupangkan Mazumdar) for **AWS Winter Hacks 2026** (WeMakeDevs × AWS Builder Center). Pilot campus: **IIT Guwahati**.
 
@@ -20,6 +20,8 @@ Weather apps forecast the sky over a city, not the light falling on one spot.
 
 | Feature | What it does |
 |---|---|
+| **Explore anywhere** | Search any city or use GPS: buildings + parks load live from OpenStreetMap, hills from elevation data, weather and local time zone switch automatically. Hemisphere-aware (shortest day = Dec 21 or Jun 21). |
+| **Which side & floor?** | Tap any building: a N/E/S/W × floor grid of winter sun hours for balconies, for flat-hunting or drying clothes. |
 | **Live shadow map** | 3D campus with real-time building shadows. Scrub or play the day, pick any date (solstice included). |
 | **Tap any spot** | Direct-sun windows, a 24h sun/shade ribbon, *why* sun is lost ("shadow of Lohit Hostel, 25 min"), and a fog/cloud-aware forecast. |
 | **Clothes-drying score** | 0–100 from direct-sun minutes + humidity + wind (Open-Meteo). |
@@ -128,4 +130,4 @@ docs/       DEPLOY, WRITEUP, VIDEO_SCRIPT, FIELD_VALIDATION, SURVEY
 
 ## Roadmap
 
-Sunny walking routes · rooftop-solar placement scoring · any city via Google Open Buildings 2.5D · terrain from DEMs · elderly-care sun reminders · Hindi/Assamese voice via Amazon Polly.
+Sunny walking routes · rooftop-solar placement scoring · Google Open Buildings 2.5D heights where OSM lacks them · elderly-care sun reminders · Hindi/Assamese voice via Amazon Polly.

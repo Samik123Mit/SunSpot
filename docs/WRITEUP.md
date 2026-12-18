@@ -6,6 +6,8 @@
 Winter at IIT Guwahati means a sun that peaks at ~40°, fog until late morning, and four-storey hostels casting 50 m shadows by mid-afternoon. Clothes stay damp, ground-floor rooms stay cold, and nobody knows which lawn still has sun at 3 PM. Weather apps forecast the city, not the light at one spot. *(Add the real survey stats here: N responses, collected Dec 18–20.)*
 
 ## What it does
+- **Works anywhere:** search any city or use GPS; OpenStreetMap buildings, elevation and local weather load live. IIT Guwahati is the field-validated pilot.
+- **Which side & floor?** tap any building for a N/E/S/W × floor winter-sun grid
 - **3D shadow map** of campus with a time slider, any date, and a nightly **sun-hours heat map**
 - **Balcony planner:** pick your floor; every hostel's south vs north balconies compared ("which side dries clothes?")
 - **Hills included** from elevation data
