@@ -39,7 +39,7 @@ function heightOf(tags: Record<string, string>) {
   return { h: Math.round(((TYPE_LEVELS[tags.building] ?? 2) * LEVEL_M + 1.5) * 10) / 10, src: 'estimated' }
 }
 
-async function loadDem(lat: number, lng: number, onProgress?: (s: string) => void): Promise<Dem | null> {
+export async function loadDem(lat: number, lng: number, onProgress?: (s: string) => void): Promise<Dem | null> {
   const step = 0.004, half = 0.06
   const lat0 = +(lat - half).toFixed(4), lon0 = +(lng - half).toFixed(4)
   const n = Math.round(2 * half / step) + 1

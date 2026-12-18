@@ -19,10 +19,54 @@ const RASTER_STYLE: any = {
 }
 const PAD_M = 380
 
+export interface ViewData { geojson: any; spots: { id: string; name: string; lat: number; lng: number; kind: string; near: string }[]; center: [number, number]; bbox: [number, number, number, number]; zoom: number }
 interface Props { state: AppState; picked: { lat: number; lng: number } | null; onPick: (p: { lat: number; lng: number }) => void
-  highlights: { name: string; lat: number; lng: number }[]; flash: string | null }
+  highlights: { name: string; lat: number; lng: number }[]; flash: string | null
+  flyTarget: { lat: number; lng: number; zoom?: number; n: number } | null; onView: (v: ViewData) => void; onLocate: () => void }
 
-export default function MapView({ state, picked, onPick, highlights, flash }: Props) {
+// Worldwide buildings straight from the basemap's vector tiles (OpenMapTiles / OpenStreetMap): instant, any city.
+function viewBuildings(m: MLMap): ViewData | null {
+  const b = m.getBounds(), c = m.getCenter()
+  const padLng = (b.getEast() - b.getWest()) * 0.25, padLat = (b.getNorth() - b.getSouth()) * 0.25
+  const W = b.getWest() - padLng, E = b.getEast() + padLng, S = b.getSouth() - padLat, N = b.getNorth() + padLat
+  let feats: any[] = []
+  try { feats = m.querySourceFeatures('openmaptiles', { sourceLayer: 'building' }) } catch { return null }
+  const seen = new Set<string>()
+  const out: any[] = []
+  for (const f of feats) {
+    const polys = f.geometry.type === 'Polygon' ? [f.geometry.coordinates] : f.geometry.type === 'MultiPolygon' ? f.geometry.coordinates : []
+    polys.forEach((poly: any, i: number) => {
+      const ring = poly[0]
+      if (!ring || ring.length < 4) return
+      const [lo, la] = ring[0]
+      if (lo < W || lo > E || la < S || la > N) return
+      const key = `${f.id}:${lo.toFixed(6)},${la.toFixed(6)}`
+      if (seen.has(key)) return
+      seen.add(key)
+      const rh = Number(f.properties?.render_height ?? 5)
+      const est = !(rh > 0) || rh === 5
+      const h = est ? 8 : Math.max(3, rh - Number(f.properties?.render_min_height ?? 0) + Number(f.properties?.render_min_height ?? 0))
+      const id = `t${f.id ?? 'x'}_${i}_${out.length}`
+      out.push({ type: 'Feature', id, properties: { id, name: '', type: 'yes', height: Math.round(h * 10) / 10, height_source: est ? 'estimated' : 'osm_levels' }, geometry: { type: 'Polygon', coordinates: [ring] } })
+    })
+  }
+  if (!out.length) return null
+  const d2 = (g: any) => { const [lo, la] = g.geometry.coordinates[0][0]; return (lo - c.lng) ** 2 + (la - c.lat) ** 2 }
+  const geo = { type: 'FeatureCollection', features: out.sort((a, z) => d2(a) - d2(z)).slice(0, 2500) }
+  const spots: ViewData['spots'] = []
+  try {
+    for (const p of m.querySourceFeatures('openmaptiles', { sourceLayer: 'poi' })) {
+      const cls = String(p.properties?.class || '')
+      if (!['park', 'garden', 'pitch', 'playground', 'sports', 'stadium'].some(k => cls.includes(k)) || !p.properties?.name || p.geometry.type !== 'Point') continue
+      const [lo, la] = (p.geometry as any).coordinates
+      if (spots.some(s => s.name === p.properties!.name)) continue
+      spots.push({ id: 'poi' + p.id, name: String(p.properties.name), lat: la, lng: lo, kind: 'open', near: String(p.properties.name) })
+    }
+  } catch { /* no poi layer */ }
+  return { geojson: geo, spots, center: [c.lng, c.lat], bbox: [W, S, E, N], zoom: m.getZoom() }
+}
+
+export default function MapView({ state, picked, onPick, highlights, flash, flyTarget, onView, onLocate }: Props) {
   const el = useRef<HTMLDivElement>(null)
   const map = useRef<MLMap | null>(null)
   const heatCanvas = useRef<HTMLCanvasElement>(document.createElement('canvas'))
@@ -47,6 +91,8 @@ export default function MapView({ state, picked, onPick, highlights, flash }: Pr
     m.on('render', onRender)
   }
   const { city, date, minute, campus } = state
+  const onViewRef = useRef(onView)
+  onViewRef.current = onView
 
   // shadow canvas covers the campus bbox + padding (metres)
   const xs = city.buildings.flatMap(b => b.ring.map(r => r[0])), ys = city.buildings.flatMap(b => b.ring.map(r => r[1]))
@@ -88,6 +134,10 @@ export default function MapView({ state, picked, onPick, highlights, flash }: Pr
       setReady(true)
     })
     m.on('click', (e: any) => onPick({ lat: e.lngLat.lat, lng: e.lngLat.lng }))
+    let tmr = 0
+    const emit = () => { clearTimeout(tmr); tmr = window.setTimeout(() => { if (m.getZoom() >= 14.5) { const v = viewBuildings(m); if (v) onViewRef.current(v) } }, 350) }
+    m.on('moveend', emit)
+    m.on('sourcedata', (e: any) => { if (e.sourceId === 'openmaptiles' && e.isSourceLoaded) emit() })
     m.on('mouseenter', 'bld-3d', () => { m.getCanvas().style.cursor = 'crosshair' })
     m.on('mouseleave', 'bld-3d', () => { m.getCanvas().style.cursor = '' })
     return () => { m.remove(); map.current = null }
@@ -127,9 +177,10 @@ export default function MapView({ state, picked, onPick, highlights, flash }: Pr
   useEffect(() => {
     const m = map.current
     if (!m || !ready) return
-    m.flyTo({ center: [campus.center[0], campus.center[1]], zoom: campus.id === 'iitg' ? 16.2 : 16.4, pitch: 55, bearing: 160, duration: 1200 })
+    if (!flyTarget) return
+    m.flyTo({ center: [flyTarget.lng, flyTarget.lat], zoom: flyTarget.zoom ?? 16.3, pitch: 55, bearing: 160, duration: 1400 })
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ready, campus.id])
+  }, [ready, flyTarget?.n])
 
   useEffect(() => {
     const m = map.current
@@ -191,7 +242,7 @@ export default function MapView({ state, picked, onPick, highlights, flash }: Pr
   }, [ready, heat, date, state.cityVersion, campus.id])
 
   const togglePitch = () => { const m = map.current!; const p = !pitched; setPitched(p); m.easeTo({ pitch: p ? 55 : 0, bearing: p ? 160 : 0, duration: 700 }) }
-  const locate = () => map.current?.flyTo({ center: [state.loc.lng, state.loc.lat], zoom: 17, duration: 900 })
+  const locate = () => { onLocate(); map.current?.flyTo({ center: [state.loc.lng, state.loc.lat], zoom: 17, duration: 900 }) }
 
   return (
     <div className="map">
@@ -210,7 +261,7 @@ export default function MapView({ state, picked, onPick, highlights, flash }: Pr
           </>}
         </div>
       )}
-      {!picked && !heat && <div className="map-hint">Tap anywhere to see when it gets direct sun</div>}
+      {!picked && !heat && <div className="map-hint">{campus.id === 'iitg' ? 'Tap anywhere to see when it gets direct sun' : 'Pan anywhere: buildings load automatically (zoom in)'}</div>}
     </div>
   )
 }

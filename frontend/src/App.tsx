@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { City, applyReport, type Correction } from './engine/city'
 import { istDateStr, minutesOfDayIST, atMinute, setTzOffset, TZ_OFFSET_MIN } from './engine/solar'
 import { fetchWeather, type Wx } from './engine/weather'
@@ -14,7 +14,8 @@ import FieldView from './components/FieldView'
 import { Logo, Icon } from './components/ui'
 import Onboarding from './components/Onboarding'
 import Explore from './components/Explore'
-import type { Area } from './lib/area'
+import { loadDem, type Area } from './lib/area'
+import type { ViewData } from './components/MapView'
 import { distM } from './engine/planner'
 
 export type Tab = 'map' | 'scan' | 'ask' | 'field'
@@ -34,6 +35,8 @@ export default function App() {
   const [spots, setSpots] = useState<Spot[]>([])
   const [overrides, setOverrides] = useState<Record<string, number>>(() => AWS_MODE ? {} : load('overrides.iitg', load('overrides', {})))
   const [explore, setExplore] = useState(false)
+  const [flyTarget, setFlyTarget] = useState<{ lat: number; lng: number; zoom?: number; n: number } | null>(null)
+  const demCache = useRef<Record<string, any>>({})
   const [date, setDate] = useState(istDateStr())
   const [minute, setMinute] = useState(() => Math.min(1080, Math.max(420, minutesOfDayIST(new Date()))))
   const [wx, setWx] = useState<Wx | null>(null)
@@ -61,25 +64,36 @@ export default function App() {
     setToast({ text, tone }); setTimeout(() => setToast(null), 4200)
   }, [])
 
-  // location: live GPS anywhere (watch), else campus demo point; can be set manually from the map
+  // location: quick coarse fix, then live high-accuracy GPS; can be set manually from the map
   const [manualLoc, setManualLoc] = useState(false)
+  const manualRef = useRef(false)
+  manualRef.current = manualLoc
+  const onFix = useCallback((p: GeolocationPosition) => {
+    if (manualRef.current) return
+    setLoc({ lat: p.coords.latitude, lng: p.coords.longitude, real: true, acc: Math.round(p.coords.accuracy) })
+  }, [])
+  const locate = useCallback((fly = true) => {
+    if (!navigator.geolocation) { notify('This browser has no location access. Tap your spot and "Set as my location".'); return }
+    setManualLoc(false)
+    navigator.geolocation.getCurrentPosition(p => { onFix(p); if (fly) setFlyTarget({ lat: p.coords.latitude, lng: p.coords.longitude, zoom: 16.8, n: Date.now() }) },
+      e => notify(e.code === 1 ? 'Location blocked. Allow location for this site in browser settings (lock icon / aA), then tap 📍 again.' : 'Could not get location yet. Go near a window or outdoors, or tap your spot and "Set as my location".'),
+      { enableHighAccuracy: false, timeout: 10000, maximumAge: 120000 })
+  }, [notify, onFix])
   useEffect(() => {
     if (!campus) return
     setLoc(l => l ?? { lat: 26.1915, lng: 91.6946, real: false })
     if (!navigator.geolocation) return
-    const id = navigator.geolocation.watchPosition(p => {
-      if (manualLoc) return
-      setLoc({ lat: p.coords.latitude, lng: p.coords.longitude, real: true, acc: Math.round(p.coords.accuracy) })
-    }, e => notify(`Location: ${e.message || 'permission denied'}. Tap the map and "Set as my location".`), { enableHighAccuracy: true, maximumAge: 5000, timeout: 20000 })
+    navigator.geolocation.getCurrentPosition(onFix, () => {}, { enableHighAccuracy: false, timeout: 10000, maximumAge: 120000 })
+    const id = navigator.geolocation.watchPosition(onFix, () => {}, { enableHighAccuracy: true, maximumAge: 10000, timeout: 30000 })
     return () => navigator.geolocation.clearWatch(id)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [campus, manualLoc])
+  }, [campus == null])
 
   const areaId = campus?.id ?? 'iitg'
   const awsArea = AWS_MODE && areaId === 'iitg'
+  const wxKey = campus ? `${campus.center[1].toFixed(1)},${campus.center[0].toFixed(1)}` : ''
   useEffect(() => {
     if (!campus) return
-    setWx(null)
     fetchWeather(campus.center[1], campus.center[0]).then(w => {
       setWx(w)
       if (w?.__offsetMin != null && w.__offsetMin !== TZ_OFFSET_MIN) {
@@ -87,8 +101,24 @@ export default function App() {
         setDate(istDateStr()); setMinute(Math.min(1080, Math.max(420, minutesOfDayIST(new Date()))))
       }
     })
-  }, [campus])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [wxKey])
   useEffect(() => { if (!awsArea) save('overrides.' + areaId, overrides) }, [overrides, areaId, awsArea])
+
+  const IITG: [number, number] = [91.6928, 26.1944]
+  const onView = useCallback((v: ViewData) => {
+    const near = distM(v.center[1], v.center[0], IITG[1], IITG[0]) < 2500
+    if (near) { if (campus && campus.id !== 'iitg') switchArea('iitg'); return }
+    const id = `view:${v.center[1].toFixed(2)},${v.center[0].toFixed(2)}`
+    setGeo(v.geojson); setSpots(v.spots)
+    setCampus(c => ({ campus: c && c.id?.startsWith('view') ? c.campus : 'Map area', center: v.center, bbox: v.bbox, id, validated: false, geojson: v.geojson,
+      stats: { buildings: v.geojson.features.length, tagged: v.geojson.features.filter((f: any) => f.properties.height_source !== 'estimated').length } }))
+    setOverrides(o => (campus?.id === id ? o : load('overrides.' + id, {})))
+    const dk = `${v.center[1].toFixed(2)},${v.center[0].toFixed(2)}`
+    if (demCache.current[dk] !== undefined) setDem(demCache.current[dk])
+    else { demCache.current[dk] = null; setDem(null); loadDem(v.center[1], v.center[0]).then(d => { demCache.current[dk] = d; setDem(d) }).catch(() => {}) }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [campus?.id])
 
   const switchArea = useCallback((a: Area | 'iitg') => {
     setPicked(null); setHighlights([])
@@ -187,13 +217,14 @@ export default function App() {
 
       <main className="stage">
         <section className="map-wrap" hidden={tab !== 'map' && window.innerWidth < 900}>
-          <MapView state={state} picked={picked} onPick={p => { setPicked(p); setTab('map') }} highlights={highlights} flash={flash} />
+          <MapView state={state} picked={picked} onPick={p => { setPicked(p); setTab('map') }} highlights={highlights} flash={flash}
+            flyTarget={flyTarget} onView={onView} onLocate={() => locate(false)} />
           <TimeBar state={state} setDate={setDate} setMinute={setMinute} />
         </section>
         <aside className="panel">
           {tab === 'map' && <PointSheet state={state} picked={picked} setMyLocation={p => { setManualLoc(true); setLoc({ ...p, real: true, manual: true }); setPicked(null); notify('Location set. Your GPS is paused (tap "Use GPS" to resume).') }}
             useGps={manualLoc ? () => { setManualLoc(false); notify('Using live GPS again') } : undefined}
-            farAway={loc.real && distM(loc.lat, loc.lng, campus.center[1], campus.center[0]) > 2500 ? () => setExplore(true) : undefined} onClose={() => setPicked(null)} report={report} scheduleAlert={scheduleAlert}
+            farAway={loc.real && distM(loc.lat, loc.lng, campus.center[1], campus.center[0]) > 2500 ? () => setFlyTarget({ lat: loc.lat, lng: loc.lng, zoom: 16.8, n: Date.now() }) : undefined} onClose={() => setPicked(null)} report={report} scheduleAlert={scheduleAlert}
             notify={notify} onSave={s => { setMySpots(x => [...x, s]); if (AWS_MODE) api.saveSpot(s).catch(() => {}); notify(`Saved “${s.name}”`) }}
             onAsk={() => setTab('ask')} />}
           {tab === 'scan' && <ScanView state={state} notify={notify} scheduleAlert={scheduleAlert}
@@ -210,7 +241,9 @@ export default function App() {
           <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}><Icon name={ic} /><span>{label}</span></button>)}
       </nav>
       {toast && <div className={`toast toast-${toast.tone}`}>{toast.text}</div>}
-      {explore && <Explore current={campus} loc={loc} onClose={() => setExplore(false)} onPick={a => { setExplore(false); switchArea(a) }} />}
+      {explore && <Explore current={campus} loc={loc} onClose={() => setExplore(false)} onLocate={() => { setExplore(false); locate() }}
+        onPick={() => { setExplore(false); switchArea('iitg'); setFlyTarget({ lat: 26.1922, lng: 91.6935, zoom: 16.2, n: Date.now() }) }}
+        onFly={(name, lat, lng) => { setExplore(false); setCampus(c => c ? { ...c, campus: name } : c); setFlyTarget({ lat, lng, zoom: 16.4, n: Date.now() }); notify(`Flying to ${name}. Buildings load as tiles arrive.`) }} />}
       {onb && <Onboarding onDone={() => { setOnb(false); save('onboarded', true) }} />}
     </div>
   )

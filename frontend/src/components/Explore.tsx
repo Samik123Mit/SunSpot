@@ -1,20 +1,17 @@
 import { useState } from 'react'
 import type { Campus } from '../App'
-import { loadArea, geocode, FEATURED, type Area } from '../lib/area'
+import { geocode, FEATURED } from '../lib/area'
 import { Icon } from './ui'
 
-interface Props { current: Campus; loc: { lat: number; lng: number; real: boolean } | null; onClose: () => void; onPick: (a: Area | 'iitg') => void }
+interface Props { current: Campus; loc: { lat: number; lng: number; real: boolean } | null; onClose: () => void; onPick: (a: 'iitg') => void; onFly: (name: string, lat: number, lng: number) => void; onLocate: () => void }
 
-export default function Explore({ current, loc, onClose, onPick }: Props) {
+export default function Explore({ current, loc, onClose, onPick, onFly, onLocate }: Props) {
   const [q, setQ] = useState('')
   const [results, setResults] = useState<{ name: string; lat: number; lng: number }[]>([])
   const [busy, setBusy] = useState<string | null>(null)
   const [err, setErr] = useState('')
 
-  const go = async (name: string, lat: number, lng: number) => {
-    setErr(''); setBusy('Starting…')
-    try { onPick(await loadArea(name, lat, lng, setBusy)) } catch (e: any) { setErr(e.message || String(e)) } finally { setBusy(null) }
-  }
+  const go = (name: string, lat: number, lng: number) => onFly(name, lat, lng)
   const search = async () => {
     if (!q.trim()) return
     setErr(''); setBusy('Searching…')
@@ -24,10 +21,10 @@ export default function Explore({ current, loc, onClose, onPick }: Props) {
   return (
     <div className="onb" role="dialog" aria-modal="true" onClick={e => { if (e.target === e.currentTarget && !busy) onClose() }}>
       <div className="onb-card explore">
-        <div className="sheet-head"><div><h2>Explore anywhere</h2><small>Winter sun for any street on Earth: buildings from OpenStreetMap, hills from elevation data, live fog/cloud forecast.</small></div>
+        <div className="sheet-head"><div><h2>Explore anywhere</h2><small>Any street on Earth: buildings stream in from OpenStreetMap map tiles as you pan, plus hills and the live fog/cloud forecast.</small></div>
           <button className="icon-btn" onClick={onClose} disabled={!!busy} aria-label="Close"><Icon name="close" /></button></div>
 
-        <button className="btn sun" disabled={!loc?.real || !!busy} onClick={() => loc && go('Around me', loc.lat, loc.lng)}><Icon name="locate" /> {loc?.real ? 'Around my location' : 'Around my location (waiting for GPS)'}</button>
+        <button className="btn sun" disabled={!!busy} onClick={() => { if (loc?.real) go('Around me', loc.lat, loc.lng); else onLocate() }}><Icon name="locate" /> {loc?.real ? 'Around my location' : 'Find my location'}</button>
 
         <form className="save-row" onSubmit={e => { e.preventDefault(); search() }}>
           <input value={q} onChange={e => setQ(e.target.value)} placeholder="Search a city, area or address" disabled={!!busy} />
