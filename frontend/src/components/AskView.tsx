@@ -17,7 +17,7 @@ const TOOL_LABEL: Record<string, string> = {
   schedule_sun_alert: 'Scheduled alert (EventBridge)', compare_balconies: 'Compared every balcony (side × floor)', list_my_spots: 'Read your saved spots',
 }
 
-interface Props { state: AppState; onPlaces: (p: { name: string; lat: number; lng: number }[]) => void
+interface Props { state: AppState; onPlaces: (p: { name: string; lat: number; lng: number }[], go?: boolean) => void
   iitg: () => Promise<{ city: import('../engine/city').City; spots: import('../engine/planner').Spot[]; wx: import('../engine/weather').Wx | null }>; onSwitchIitg: () => void
   scheduleAlert: (atMin: number, d: string, title: string, body: string, lat: number, lng: number) => Promise<any> }
 
@@ -55,7 +55,7 @@ export default function AskView({ state, onPlaces, scheduleAlert, iitg, onSwitch
             {m.reply.trace.map((t, j) => <details key={j}><summary><i>⚙</i>{TOOL_LABEL[t.tool] || t.tool} <code>{Object.entries(t.input || {}).map(([k, v]) => `${k}=${v}`).join(' ')}</code></summary><pre>{JSON.stringify(t.output, null, 1).slice(0, 1400)}</pre></details>)}
             <div className="trace-foot">
               <span className="pill">{m.reply.engine === 'bedrock' ? `Bedrock · ${m.reply.model}` : m.reply.engine}</span>
-              {m.reply.places?.length > 0 && <button className="link" onClick={() => onPlaces(m.reply!.places)}><Icon name="pin" size={14} /> Show on map</button>}
+              {m.reply.places?.length > 0 && <button className="link" onClick={() => onPlaces(m.reply!.places, true)}><Icon name="pin" size={14} /> Show on map</button>}
               {m.reply.actions?.some(a => a.type === 'alert') && <span className="pill pill-sun"><Icon name="bell" size={13} /> alert scheduled</span>}
             </div>
           </div>}

@@ -13,6 +13,10 @@ import AskView from './components/AskView'
 import FieldView from './components/FieldView'
 import { Logo, Icon } from './components/ui'
 import Onboarding from './components/Onboarding'
+import AuthSheet from './components/AuthSheet'
+import { currentUser, signOut, me, deleteAccount, AUTH_ENABLED, type AuthUser } from './lib/auth'
+import { getGoal, setGoal as storeGoal2 } from './lib/sunlog'
+import { type SunSession, type LiveSession, getSessions, saveSessions, getLive, setLive as storeLive, tick, finish } from './lib/sunlog'
 import Explore from './components/Explore'
 import { loadDem, type Area } from './lib/area'
 import type { ViewData } from './components/MapView'
@@ -47,6 +51,10 @@ export default function App() {
   const [mySpots, setMySpots] = useState<Spot[]>(() => load('mySpots', []))
   const [alerts, setAlerts] = useState<LocalAlert[]>(() => load('alerts', []))
   const [obs, setObs] = useState<Obs[]>(() => load('obs', []))
+  const [sessions, setSessions] = useState<SunSession[]>(getSessions)
+  const [live, setLive] = useState<LiveSession | null>(getLive)
+  const [user, setUser] = useState<AuthUser | null>(null)
+  const [authOpen, setAuthOpen] = useState(false)
   const [toast, setToast] = useState<{ text: string; tone?: 'sun' | 'info' } | null>(null)
   const [flash, setFlash] = useState<string | null>(null)
   const [onb, setOnb] = useState(() => !load('onboarded', false))
@@ -68,9 +76,11 @@ export default function App() {
   const [manualLoc, setManualLoc] = useState(false)
   const manualRef = useRef(false)
   manualRef.current = manualLoc
+  const firstFix = useRef(true)
   const onFix = useCallback((p: GeolocationPosition) => {
     if (manualRef.current) return
     setLoc({ lat: p.coords.latitude, lng: p.coords.longitude, real: true, acc: Math.round(p.coords.accuracy) })
+    if (firstFix.current) { firstFix.current = false; setFlyTarget({ lat: p.coords.latitude, lng: p.coords.longitude, zoom: 16.6, n: Date.now() }) }
   }, [])
   const locate = useCallback((fly = true) => {
     if (!navigator.geolocation) { notify('This browser has no location access. Tap your spot and "Set as my location".'); return }
@@ -162,6 +172,24 @@ export default function App() {
   useEffect(() => save('mySpots', mySpots), [mySpots])
   useEffect(() => save('alerts', alerts), [alerts])
   useEffect(() => save('obs', obs), [obs])
+  useEffect(() => saveSessions(sessions), [sessions])
+  // signed-in sync: pull profile + sessions, push local-only sessions
+  useEffect(() => { if (AUTH_ENABLED) currentUser().then(u => u && setUser(u)) }, [])
+  const synced = useRef(new Set<string>())
+  useEffect(() => {
+    if (!user) return
+    me<{ profile: any; sessions: SunSession[] }>('', user.token).then(r => {
+      r.sessions.forEach(x => synced.current.add(x.id))
+      setSessions(local => { const byId = new Map(local.map(x => [x.id, x])); r.sessions.forEach(x => byId.set(x.id, x)); return [...byId.values()].sort((a, b) => a.start.localeCompare(b.start)) })
+      if (r.profile?.goal) storeGoal2(r.profile.goal)
+      else me('', user.token, { method: 'PUT', body: JSON.stringify({ goal: getGoal() }) }).catch(() => {})
+    }).catch(() => notify('Could not reach your account. Your data is safe on this phone.'))
+  }, [user, notify])
+  useEffect(() => {
+    if (!user) return
+    sessions.filter(x => !synced.current.has(x.id)).forEach(x => { synced.current.add(x.id); me('/sessions', user.token, { method: 'POST', body: JSON.stringify(x) }).catch(() => synced.current.delete(x.id)) })
+  }, [sessions, user])
+  useEffect(() => storeLive(live), [live])
   useEffect(() => { if (AWS_MODE) api.overrides().then(r => setOverrides(r.overrides)).catch(() => {}) }, [])
 
 
@@ -224,6 +252,30 @@ export default function App() {
     return res
   }, [city, geo, overrides, dem, awsArea])
 
+  // live sun session: verify every 30 s with the shadow engine + forecast at the current GPS position
+  useEffect(() => {
+    if (!live || !city || !loc) return
+    const run = () => setLive(l => (l ? tick(l, city, wx, loc.lat, loc.lng) : l))
+    run()
+    const id = setInterval(run, 30000)
+    document.addEventListener('visibilitychange', run)
+    return () => { clearInterval(id); document.removeEventListener('visibilitychange', run) }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [live?.id, city, wx, loc?.lat, loc?.lng])
+  const startLive = useCallback(() => {
+    if (!loc) return
+    const t = new Date().toISOString()
+    setLive({ id: 'l' + Date.now(), start: t, last: t, place: loc.real ? 'My location' : 'Map location', directMin: 0, outdoorMin: 0, energyWh: 0, uvMin: 0, lat: loc.lat, lng: loc.lng })
+    navigator.wakeLock?.request('screen').catch(() => {})
+    notify('Sun session started. Keep SunSpot open; we check every 30 s.', 'sun')
+  }, [loc, notify])
+  const stopLive = useCallback(() => {
+    setLive(l => {
+      if (l && city && loc) { const done = finish(tick(l, city, wx, loc.lat, loc.lng)); setSessions(x => [...x, done]); notify(`Session saved: ${done.directMin} min in direct sun`, 'sun') }
+      return null
+    })
+  }, [city, wx, loc, notify])
+
   if (!city || !campus || !loc) return <div className="boot"><Logo /><p>Loading campus model…</p></div>
 
   const state: AppState = { city, cityVersion, campus, spots, mySpots, wx, date, minute, loc }
@@ -233,6 +285,7 @@ export default function App() {
       <header className="topbar">
         <Logo />
         <div className="topbar-right">
+          <button className="pill pill-user" onClick={() => (user ? setTab('field') : setAuthOpen(true))} title={user ? user.email : 'Sign in (optional)'}>{user ? '👤 ' + user.email.split('@')[0].slice(0, 10) : 'Sign in'}</button>
           <span className={`pill ${AWS_MODE ? 'pill-aws' : ''}`} title={AWS_MODE ? 'Connected to AWS backend' : 'Running fully on-device'}>
             {AWS_MODE ? 'AWS live' : 'Demo mode'}
           </span>
@@ -255,21 +308,23 @@ export default function App() {
           {tab === 'scan' && <ScanView state={state} notify={notify} scheduleAlert={scheduleAlert}
             onSave={s => { setMySpots(x => [...x.filter(y => y.id !== s.id), s]); if (AWS_MODE) api.saveSpot(s).catch(() => {}); notify(`Saved “${s.name}” with horizon scan`) }} />}
           {tab === 'ask' && <AskView state={state} scheduleAlert={scheduleAlert} iitg={iitg}
-            onSwitchIitg={() => { if (campus.id !== 'iitg') { switchArea('iitg'); setFlyTarget({ lat: 26.1922, lng: 91.6935, zoom: 16.2, n: Date.now() }) } }} onPlaces={p => { setHighlights(p); if (window.innerWidth < 900) setTab('map') }} />}
-          {tab === 'field' && <FieldView state={state} obs={obs} setObs={setObs} alerts={alerts} report={report} overrides={overrides}
+            onSwitchIitg={() => { if (campus.id !== 'iitg') { switchArea('iitg'); setFlyTarget({ lat: 26.1922, lng: 91.6935, zoom: 16.2, n: Date.now() }) } }} onPlaces={(p, go) => { setHighlights(p); if (go) setTab('map') }} />}
+          {tab === 'field' && <FieldView state={state} sessions={sessions} setSessions={setSessions} live={live} startLive={startLive} stopLive={stopLive} notify={notify} user={user} onSignIn={() => setAuthOpen(true)} onSignOut={() => { signOut(); setUser(null); notify('Signed out. Your data stays on this phone.') }}
+          onDelete={() => user && deleteAccount(user.token).then(() => { setUser(null); notify('Account deleted.') }).catch(e => notify('Delete failed: ' + e.message))} obs={obs} setObs={setObs} alerts={alerts} report={report} overrides={overrides}
             resetHeights={async () => { if (AWS_MODE) await api.resetHeights().catch(() => {}); setOverrides({}); notify('Heights reset to OSM baseline') }}
             mySpots={mySpots} removeSpot={id => setMySpots(x => x.filter(s => s.id !== id))} />}
         </aside>
       </main>
 
       <nav className="tabs">
-        {([['map', 'map', 'Map'], ['scan', 'scan', 'Scan'], ['ask', 'spark', 'Ask'], ['field', 'check', 'Field']] as const).map(([k, ic, label]) =>
+        {([['map', 'map', 'Map'], ['scan', 'scan', 'Scan'], ['ask', 'spark', 'Ask'], ['field', 'sun', 'Me']] as const).map(([k, ic, label]) =>
           <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}><Icon name={ic} /><span>{label}</span></button>)}
       </nav>
       {toast && <div className={`toast toast-${toast.tone}`}>{toast.text}</div>}
       {explore && <Explore current={campus} loc={loc} onClose={() => setExplore(false)} onLocate={() => { setExplore(false); locate() }}
         onPick={() => { setExplore(false); switchArea('iitg'); setFlyTarget({ lat: 26.1922, lng: 91.6935, zoom: 16.2, n: Date.now() }) }}
         onFly={(name, lat, lng) => { setExplore(false); setCampus(c => c ? { ...c, campus: name } : c); setFlyTarget({ lat, lng, zoom: 16.4, n: Date.now() }); notify(`Flying to ${name}. Buildings load as tiles arrive.`) }} />}
+      {authOpen && <AuthSheet onClose={() => setAuthOpen(false)} onUser={u => { setUser(u); setAuthOpen(false); notify(`Signed in as ${u.email}. Syncing your sun log…`, 'sun') }} />}
       {onb && <Onboarding onDone={() => { setOnb(false); save('onboarded', true) }} />}
     </div>
   )

@@ -5,14 +5,18 @@ import { timeline } from '../engine/planner'
 import { istDateStr, minutesOfDayIST, fmtMin, istHM } from '../engine/solar'
 import type { Spot } from '../engine/planner'
 import { Icon } from './ui'
+import MySun from './MySun'
+import type { SunSession, LiveSession } from '../lib/sunlog'
 
 interface Props {
   state: AppState; obs: (Obs & { errMin?: number })[]; setObs: (f: (o: Obs[]) => Obs[]) => void; alerts: LocalAlert[]
   report: (lat: number, lng: number, o: 'sunny' | 'shady', kind?: string, when?: Date, z?: number) => Promise<Correction | null>
   overrides: Record<string, number>; resetHeights: () => void; mySpots: Spot[]; removeSpot: (id: string) => void
+  sessions: SunSession[]; setSessions: (f: (s: SunSession[]) => SunSession[]) => void; live: LiveSession | null; startLive: () => void; stopLive: () => void
+  notify: (t: string, tone?: 'sun' | 'info') => void; user: { email: string } | null; onSignIn: () => void; onSignOut: () => void; onDelete: () => void
 }
 
-export default function FieldView({ state, obs, setObs, alerts, report, overrides, resetHeights, mySpots, removeSpot }: Props) {
+export default function FieldView({ state, obs, setObs, alerts, report, overrides, resetHeights, mySpots, removeSpot, sessions, setSessions, live, startLive, stopLive, notify, user, onSignIn, onSignOut, onDelete }: Props) {
   const { city, wx } = state
   const [gps, setGps] = useState<{ lat: number; lng: number; acc: number } | null>(null)
   const [last, setLast] = useState<string>('')
@@ -56,16 +60,24 @@ export default function FieldView({ state, obs, setObs, alerts, report, override
 
   return (
     <div className="sheet field">
-      <div className="sheet-head"><div><h2>Field validation</h2><small>Stand at a spot, log what you see. SunSpot scores itself and learns.</small></div></div>
-      <div className="gps">{gps ? <>GPS ±{Math.round(gps.acc)} m · {gps.lat.toFixed(5)}, {gps.lng.toFixed(5)}</> : <>No GPS fix: using {state.loc.real ? 'last location' : 'campus demo location'}</>}</div>
+      <MySun state={state} sessions={sessions} setSessions={setSessions} live={live} startLive={startLive} stopLive={stopLive} notify={notify} user={user} onSignIn={onSignIn} />
+
+      <div className="quick-q">
+        <b>Is your spot in direct sun right now?</b>
+        <small>One tap helps SunSpot get more accurate for everyone.</small>
+        <div className="btn-row">
+          <button className="btn sun" onClick={() => logState('sunny')}>☀ Yes</button>
+          <button className="btn shade" onClick={() => logState('shady')}>☁ No</button>
+        </div>
+        {last && <div className="learn">{last}</div>}
+      </div>
+
+      <details className="block adv"><summary><h4>Field validation (for testers)</h4></summary>
+      <div className="gps">{gps ? <>GPS ±{Math.round(gps.acc)} m · {gps.lat.toFixed(5)}, {gps.lng.toFixed(5)}</> : <>No GPS fix: using {state.loc.real ? 'last location' : 'demo location'}</>}</div>
       <div className="btn-grid">
-        <button className="btn sun" onClick={() => logState('sunny')}><Icon name="sun" /> Sunny now</button>
-        <button className="btn shade" onClick={() => logState('shady')}><Icon name="cloud" /> Shady now</button>
         <button className="btn" onClick={() => logTransition('arrive')}>☀ Sun just arrived</button>
         <button className="btn" onClick={() => logTransition('leave')}>⛅ Sun just left</button>
       </div>
-      {last && <div className="learn">{last}</div>}
-
       <div className="scorecard">
         <div><b>{states.length}</b><span>observations</span></div>
         <div><b>{agree == null ? '–' : `${Math.round(agree * 100)}%`}</b><span>sun/shade agreement</span></div>
@@ -78,13 +90,17 @@ export default function FieldView({ state, obs, setObs, alerts, report, override
       <div className="block"><h4>Log <button className="link" disabled={!obs.length} onClick={csv}><Icon name="download" size={14} /> CSV</button> <button className="link" onClick={() => setObs(() => [])}>clear</button></h4>
         {obs.length === 0 && <p className="muted">No observations yet. Visit 5+ spots at 3–4 times of day (e.g. 10:00, 12:00, 14:00, 15:30).</p>}
         <div className="log">{obs.slice(0, 40).map(o => <div key={o.id} className={`row ${o.agree ? 'ok' : 'bad'}`}>
-          <span>{istHM(new Date(o.time))} · {o.kind}</span><span>{o.observed} / model {o.predicted}</span>{o.change && <small>{o.change}</small>}</div>)}</div>
+          <span>{istHM(new Date(o.time))} · {o.kind === 'field' || o.kind === 'report' ? (o.observed === 'sunny' ? 'said Yes (sun)' : 'said No (shade)') : o.kind}</span><span>model said {o.predicted}</span>{o.change && <small>{o.change}</small>}</div>)}</div>
       </div>
+
+      </details>
 
       <div className="block"><h4>Alerts</h4>
         {alerts.length === 0 ? <p className="muted">None yet. Set one from the map or ask the assistant.</p> :
           alerts.slice(-6).reverse().map(a => <div key={a.id} className="row"><span>{istHM(new Date(a.at))} · {a.title}</span><b className={a.status === 'fired' ? 'ok' : ''}>{a.status}</b></div>)}
       </div>
+      {user && <div className="block"><h4>Account</h4><div className="row"><span>{user.email}</span><button className="link" onClick={onSignOut}>Sign out</button></div>
+        <button className="link danger" onClick={() => { if (window.confirm('Delete your SunSpot account and all synced data? Data on this phone stays.')) onDelete() }}>Delete account</button></div>}
       <div className="block"><h4>Saved spots</h4>
         {mySpots.length === 0 ? <p className="muted">Save a spot from the map or the scan.</p> :
           mySpots.map(s => <div key={s.id} className="row"><span>{s.name}{s.horizon ? ' · scanned' : ''}</span><button className="link" onClick={() => removeSpot(s.id)}>remove</button></div>)}

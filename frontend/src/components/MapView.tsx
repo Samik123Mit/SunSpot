@@ -90,7 +90,7 @@ export default function MapView({ state, picked, onPick, highlights, flash, flyT
   const map = useRef<MLMap | null>(null)
   const heatCanvas = useRef<HTMLCanvasElement>(document.createElement('canvas'))
   const [ready, setReady] = useState(false)
-  const [heat, setHeat] = useState(false)
+  const [heat, setHeat] = useState(true)
   const [heatInfo, setHeatInfo] = useState<{ progress: number; max?: number; source?: string } | null>(null)
   const [pitched, setPitched] = useState(true)
   const pending = useRef<Record<string, number>>({})

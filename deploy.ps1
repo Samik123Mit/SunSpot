@@ -77,7 +77,10 @@ if ($agent.engine -ne "bedrock") { Write-Host "Agent used the fallback. Enable '
 
 Step "Building frontend"
 Push-Location frontend
-"VITE_API_URL=$api" | Out-File -Encoding ascii .env
+$pool = ($outs | Where-Object OutputKey -eq "UserPoolId").OutputValue
+$client = ($outs | Where-Object OutputKey -eq "UserPoolClientId").OutputValue
+if (-not $pool) { Write-Host "No Cognito outputs yet: sign-in stays off. Run without -FrontendOnly once to create it." -ForegroundColor Yellow }
+@("VITE_API_URL=$api", "VITE_USER_POOL_ID=$pool", "VITE_USER_POOL_CLIENT_ID=$client") | Out-File -Encoding ascii .env
 npm ci
 npm run build
 if ($LASTEXITCODE -ne 0) { throw "frontend build failed" }

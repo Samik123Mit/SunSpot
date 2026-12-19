@@ -199,7 +199,7 @@ b.ok { color: var(--ok); }
   .app.tab-map .stage { grid-template-rows: 58vh auto; }
   .app:not(.tab-map) .map-wrap { display: none; }
   .panel { border-left: 0; overflow: visible; }
-  .topbar-right .pill:last-child { display: none; }
+  .topbar-right .pill:not(.pill-area) { display: none; }
   .scan-result { grid-template-columns: 150px 1fr; }
   .map-tools button span { display: none; }
   .chips input[type=date] { display: none; }
@@ -238,3 +238,42 @@ table.facades { width: 100%; border-collapse: separate; border-spacing: 3px; fon
 table.facades th { font-weight: 700; color: var(--muted); text-align: left; font-size: .72rem; }
 table.facades td { border-radius: 6px; padding: 6px 4px; text-align: center; font-weight: 700; font-variant-numeric: tabular-nums; }
 table.facades td.best { outline: 2px solid var(--ink); }
+.mysun { display: flex; flex-direction: column; gap: 12px; }
+.ring-card { display: grid; grid-template-columns: 150px 1fr; gap: 12px; align-items: center; background: var(--ink); color: #fff; border-radius: 18px; padding: 14px; }
+.ring { width: 100%; }
+.ring-bg { fill: none; stroke: #1E293B; stroke-width: 14; }
+.ring-fg { fill: none; stroke: url(#none); stroke: #FBBF24; stroke-width: 14; stroke-linecap: round; transition: stroke-dasharray .6s; filter: drop-shadow(0 0 6px rgba(251,191,36,.6)); }
+.ring-num { fill: #FDE047; font-size: 38px; font-weight: 800; text-anchor: middle; }
+.ring-sub { fill: #CBD5E1; font-size: 12px; text-anchor: middle; }
+.ring-side { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.ring-side b { display: block; font-size: 1.05rem; color: #FDE047; }
+.ring-side span { font-size: .7rem; color: #CBD5E1; }
+.btn.big { padding: 14px; font-size: 1rem; }
+.live { display: flex; justify-content: space-between; align-items: center; gap: 10px; border-radius: 14px; padding: 12px; }
+.live b { display: block; } .live span { font-size: .76rem; color: var(--ink2); }
+.live-sun { background: linear-gradient(135deg, #FEF9C3, #FED7AA); } .live-shade { background: #E2E8F0; }
+.live .btn { flex: none; }
+.week { position: relative; display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; height: 120px; align-items: end; padding-bottom: 30px; }
+.week div { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 100%; position: relative; }
+.week i { width: 70%; background: #CBD5E1; border-radius: 6px 6px 2px 2px; min-height: 3px; }
+.week i.hit { background: linear-gradient(180deg, var(--sun3), var(--sun2)); }
+.week span { position: absolute; bottom: -18px; font-size: .68rem; font-weight: 700; color: var(--muted); }
+.week small { position: absolute; bottom: -30px; font-size: .62rem; }
+.week .today span { color: var(--sun2); }
+.goal-line { position: absolute; left: 0; right: 0; border-top: 2px dashed var(--sun2); margin-bottom: 30px; }
+.goal { display: flex; gap: 8px; align-items: center; font-size: .8rem; font-weight: 700; margin-top: 18px; }
+.goal input { flex: 1; accent-color: var(--sun2); }
+.manual { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; font-size: .82rem; }
+.manual input, .manual select { border: 1px solid var(--line); border-radius: 10px; padding: 7px 8px; background: #fff; font: inherit; }
+.manual .btn { flex: none; }
+.quick-q { background: var(--card); border: 2px solid #FDE68A; border-radius: var(--r); padding: 14px; display: flex; flex-direction: column; gap: 8px; }
+.quick-q b { font-size: 1.02rem; }
+.quick-q .btn { font-size: 1.05rem; padding: 14px; }
+details.adv summary { cursor: pointer; list-style: none; }
+details.adv summary h4 { margin: 0; }
+.pill-user { border: 0; cursor: pointer; background: #0F172A; color: #FDE047; }
+form.auth { display: flex; flex-direction: column; gap: 10px; }
+form.auth label { display: flex; flex-direction: column; gap: 4px; font-size: .8rem; font-weight: 700; color: var(--ink2); }
+form.auth input { border: 1px solid var(--line); border-radius: 12px; padding: 11px 12px; font: inherit; font-weight: 500; background: #fff; }
+@media (max-width: 899px) { .topbar-right .pill.pill-user { display: inline-flex; } }
+.link.danger { color: #B91C1C; }

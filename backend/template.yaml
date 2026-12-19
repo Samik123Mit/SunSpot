@@ -98,8 +98,45 @@ Resources:
     Properties:
       CorsConfiguration:
         AllowOrigins: ['*']
-        AllowMethods: [GET, POST, OPTIONS]
-        AllowHeaders: [content-type]
+        AllowMethods: [GET, POST, PUT, DELETE, OPTIONS]
+        AllowHeaders: [content-type, authorization]
+      Auth:
+        Authorizers:
+          CognitoJwt:
+            IdentitySource: $request.header.Authorization
+            JwtConfiguration:
+              issuer: !Sub 'https://cognito-idp.${AWS::Region}.amazonaws.com/${UserPool}'
+              audience: [!Ref UserPoolClient]
+
+  # ---------- Optional sign-in (email first, mobile optional) ----------
+  UserPool:
+    Type: AWS::Cognito::UserPool
+    Properties:
+      UserPoolName: !Sub '${AWS::StackName}-users'
+      UsernameAttributes: [email]
+      AutoVerifiedAttributes: [email]
+      AccountRecoverySetting:
+        RecoveryMechanisms: [{Name: verified_email, Priority: 1}]
+      Policies:
+        PasswordPolicy: {MinimumLength: 8, RequireLowercase: false, RequireUppercase: false, RequireNumbers: true, RequireSymbols: false}
+      Schema:
+        - {Name: email, AttributeDataType: String, Required: true, Mutable: true}
+        - {Name: phone_number, AttributeDataType: String, Required: false, Mutable: true}
+        - {Name: name, AttributeDataType: String, Required: false, Mutable: true}
+      VerificationMessageTemplate:
+        DefaultEmailOption: CONFIRM_WITH_CODE
+        EmailSubject: Your SunSpot code
+        EmailMessage: 'Your SunSpot verification code is {####}. Enjoy the winter sun!'
+
+  UserPoolClient:
+    Type: AWS::Cognito::UserPoolClient
+    Properties:
+      UserPoolId: !Ref UserPool
+      ClientName: sunspot-web
+      GenerateSecret: false
+      ExplicitAuthFlows: [ALLOW_USER_SRP_AUTH, ALLOW_REFRESH_TOKEN_AUTH]
+      PreventUserExistenceErrors: ENABLED
+      RefreshTokenValidity: 365
 
   ApiFunction:
     Type: AWS::Serverless::Function
@@ -121,6 +158,19 @@ Resources:
         Proxy:
           Type: HttpApi
           Properties: {ApiId: !Ref HttpApi, Path: '/{proxy+}', Method: ANY}
+
+  MeFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: functions/me/
+      Handler: app.handler
+      Policies:
+        - DynamoDBCrudPolicy: {TableName: !Ref Table}
+      Events:
+        Get: {Type: HttpApi, Properties: {ApiId: !Ref HttpApi, Path: /me, Method: GET, Auth: {Authorizer: CognitoJwt}}}
+        Put: {Type: HttpApi, Properties: {ApiId: !Ref HttpApi, Path: /me, Method: PUT, Auth: {Authorizer: CognitoJwt}}}
+        Del: {Type: HttpApi, Properties: {ApiId: !Ref HttpApi, Path: /me, Method: DELETE, Auth: {Authorizer: CognitoJwt}}}
+        Sess: {Type: HttpApi, Properties: {ApiId: !Ref HttpApi, Path: /me/sessions, Method: POST, Auth: {Authorizer: CognitoJwt}}}
 
   AgentFunction:
     Type: AWS::Serverless::Function
@@ -196,6 +246,12 @@ Outputs:
   ApiUrl:
     Description: Put this in frontend/.env as VITE_API_URL
     Value: !Sub 'https://${HttpApi}.execute-api.${AWS::Region}.amazonaws.com'
+  UserPoolId:
+    Description: VITE_USER_POOL_ID
+    Value: !Ref UserPool
+  UserPoolClientId:
+    Description: VITE_USER_POOL_CLIENT_ID
+    Value: !Ref UserPoolClient
   TableName:
     Value: !Ref Table
   AlertTopicArn:
