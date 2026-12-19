@@ -2,6 +2,8 @@
 
 **Hyperlocal winter sunlight intelligence, for any street on Earth.** Weather apps tell you the *city* is sunny. SunSpot tells you whether **your balcony, hostel lawn or rooftop** gets direct sun, when, and for how long. It also learns from you when it's wrong.
 
+**Live app:** https://main.d2y3v5jq3ucq9s.amplifyapp.com · **Demo video:** _coming_ · **API:** https://2xh45dbfqf.execute-api.ap-south-1.amazonaws.com/health
+
 Built by **team The Slayers** (Samiksha Mitra, Rupangkan Mazumdar) for **AWS Winter Hacks 2026** (WeMakeDevs × AWS Builder Center). Pilot campus: **IIT Guwahati**.
 
 ![SunSpot map](docs/img/map.png)
@@ -20,7 +22,7 @@ Weather apps forecast the sky over a city, not the light falling on one spot.
 
 | Feature | What it does |
 |---|---|
-| **Explore anywhere** | Search any city or use GPS: buildings + parks load live from OpenStreetMap, hills from elevation data, weather and local time zone switch automatically. Hemisphere-aware (shortest day = Dec 21 or Jun 21). |
+| **Explore anywhere** | Search any city or use GPS (the map flies to you on first fix): worldwide 3D buildings from Overture Maps (PMTiles on Amazon S3) with OpenStreetMap fallback, hills from elevation data, weather and local time zone switch automatically. Hemisphere-aware (shortest day = Dec 21 or Jun 21). |
 | **Which side & floor?** | Tap any building: a N/E/S/W × floor grid of winter sun hours for balconies, for flat-hunting or drying clothes. |
 | **Live shadow map** | 3D campus with real-time building shadows. Scrub or play the day, pick any date (solstice included). |
 | **Tap any spot** | Direct-sun windows, a 24h sun/shade ribbon, *why* sun is lost ("shadow of Lohit Hostel, 25 min"), and a fog/cloud-aware forecast. |
@@ -33,6 +35,9 @@ Weather apps forecast the sky over a city, not the light falling on one spot.
 | **AI assistant** | *Strands Agents + Amazon Bedrock* with geometry tools: "Find a sunny spot to study 2–4 pm within 10 min", "When does my balcony get sun tomorrow? Remind me." Shows its tool trace. |
 | **Smart alerts** | EventBridge Scheduler → Lambda → SNS: "Sun on your balcony in 10 min." |
 | **Sun-hours heat map** | Hours of direct sun per 12 m cell for the whole campus, precomputed nightly by Lambda (or on-device). |
+| **My Sun (daylight tracker)** | Strava-style: daily goal of direct-sun minutes, progress ring, streaks, sunlight energy (Wh/m²), week chart. Start a session outdoors and the engine + forecast check every minute whether you're really in the sun. Wellness only, not medical advice. |
+| **One-tap check** | "Is your spot in direct sun right now? Yes / No" feeds the self-correcting model. |
+| **Optional sign-in** | Amazon Cognito, email first, mobile optional. Syncs your sun log and goal via a JWT-protected /me API. The app works fully without an account. |
 | **Field validation mode** | Log sunny/shady/"sun just arrived" at real spots. Live scorecard: agreement %, timing error in minutes, CSV export. |
 
 ## How it works
@@ -55,11 +60,15 @@ flowchart LR
     SCH["EventBridge Scheduler"]
     NOT["Lambda: notify"]
     SNS["SNS"]
+    COG["Amazon Cognito<br/>optional sign-in"]
+    ME["Lambda: me<br/>sun log sync (JWT)"]
     L["Lambda Layer:<br/>solar + ray-casting engine (numpy)"]
   end
   OM["Open-Meteo<br/>DNI, cloud, visibility"]
   OSM["OpenStreetMap footprints"]
   Client --> API --> FN --> DDB
+  Client -.sign in.-> COG
+  API --> ME --> DDB
   API --> AG --> BR
   AG --> DDB
   AG --> SCH
@@ -84,9 +93,10 @@ flowchart LR
 | **Strands Agents** (AWS open source) | Agent loop with 6 tools: sun windows, spot ranking, balcony comparison, weather, saved spots, alert scheduling |
 | **Amazon Bedrock** (Nova Pro, configurable) | LLM behind the agent |
 | **AWS SAM** (AWS open source) | Whole backend as IaC, one-command deploy |
-| **AWS Lambda** (×4) + **Lambda Layer** | API, agent, notify, nightly precompute; shared engine layer |
-| **Amazon API Gateway** (HTTP API) | REST endpoints + CORS |
-| **Amazon DynamoDB** | Single-table: learned heights, reports, spots, alerts (TTL) |
+| **AWS Lambda** (×5) + **2 Layers** | API, agent, user data (/me), notify, nightly precompute; shared numpy engine layer + agent deps layer |
+| **Amazon Cognito** | Optional email sign-in (mobile optional); JWT authorizer on /me routes |
+| **Amazon API Gateway** (HTTP API) | REST endpoints + CORS + Cognito JWT authorizer |
+| **Amazon DynamoDB** | Single-table: learned heights, reports, spots, alerts (TTL), signed-in users' sun sessions |
 | **Amazon S3** | Precomputed sun-hours heat maps (lifecycle 14 days) |
 | **Amazon EventBridge Scheduler** | One-time "sun is coming" alerts + nightly cron |
 | **Amazon SNS** | Alert delivery (email; extendable to SMS/push) |
