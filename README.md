@@ -128,6 +128,23 @@ cd frontend && npx vitest run                # TS engine + Python parity
 - Weather: Open-Meteo (no key).
 - Vitamin D: SunSpot gives general awareness only. No diagnosis, dosing or medical claims.
 
+## Credits and licences
+
+| Used | Licence |
+|---|---|
+| OpenStreetMap data (buildings, places) | ODbL 1.0, © OpenStreetMap contributors |
+| Overture Maps buildings (PMTiles on Amazon S3) | ODbL / CDLA-Permissive-2.0, © Overture Maps Foundation |
+| Open-Meteo weather + elevation API (Copernicus DEM GLO-90) | CC BY 4.0 |
+| OpenFreeMap / CARTO basemap tiles | © OpenMapTiles, © CARTO |
+| MapLibre GL JS | BSD-3-Clause |
+| SunCalc algorithm (solar position) | BSD-2-Clause, Vladimir Agafonkin |
+| polygon-clipping, pmtiles, amazon-cognito-identity-js | MIT / BSD / Apache-2.0 |
+| Strands Agents SDK, AWS SAM | Apache-2.0 |
+
+## AI tools used
+
+Built with help from **Claude (Anthropic)** as a coding assistant for code generation, debugging and documentation. All design decisions, testing on real devices and field checks were done by the team.
+
 ## Repo map
 
 ```
